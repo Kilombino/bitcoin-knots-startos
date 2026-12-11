@@ -1,5 +1,5 @@
 import { FileHelper, T, utils, z } from '@start9labs/start-sdk'
-import * as diskusage from 'diskusage'
+import { statfs } from 'fs/promises'
 import { totalmem } from 'os'
 import { isDeepStrictEqual } from 'util'
 import { i18n } from '../i18n'
@@ -58,6 +58,8 @@ const coreScalarShape = {
   permitbaremultisig: iniBoolean,
   rejectparasites: iniBoolean,
   rejecttokens: iniBoolean,
+  rejectdeadbranches: iniBoolean,
+  rejectbpub: iniBoolean,
   permitbarepubkey: iniBoolean,
   acceptnonstddatacarrier: iniBoolean,
   permitbareanchor: iniBoolean,
@@ -199,8 +201,6 @@ export const shape = z.looseObject({
     .pipe(z.number())
     .transform((v) => (v > 0 && v < minPrune ? minPrune : v))
     .catch(0),
-  // Must-be-absent: this build logs "Ignoring unknown configuration value" for it on every start.
-  consensusrules: z.undefined().optional().catch(undefined),
   maxuploadtarget: iniNumber,
   ...coreScalarShape,
 })
@@ -221,7 +221,10 @@ function stringifyPrimitives(a: unknown): any {
 
 const { InputSpec, Value, Variants, List } = sdk
 
-export const diskUsage = utils.once(() => diskusage.check('/'))
+export const diskUsage = utils.once(async () => {
+  const { blocks, bsize } = await statfs('/')
+  return { total: blocks * bsize }
+})
 export const archivalMin = 900_000_000_000
 
 // Override defaults (diverging from upstream Bitcoin Knots)
@@ -297,7 +300,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     required: false,
     default: null,
     min: 0,
-    max: 10_000,
+    max: 83,
     integer: true,
     units: i18n('bytes'),
     footnote: `${i18n('Default')}: 83 bytes`,
@@ -318,7 +321,23 @@ export const fullConfigSpec = sdk.InputSpec.of({
     name: i18n('Reject Tokens'),
     description: i18n('Reject tokens transactions (runes)'),
     default: null,
-    footnote: `${i18n('Default')}: false`,
+    footnote: `${i18n('Default')}: true`,
+  }),
+  rejectdeadbranches: Value.triState({
+    name: i18n('Reject Dead Branches'),
+    description: i18n(
+      'Count data in a conditional branch that a pushed constant makes unreachable as data carrier bytes; the OP_FALSE OP_IF envelope is counted either way',
+    ),
+    default: null,
+    footnote: `${i18n('Default')}: true`,
+  }),
+  rejectbpub: Value.triState({
+    name: i18n('Reject BPUB'),
+    description: i18n(
+      'Count the witness scripts of inputs that carry a BPUB file as non-standard data carrier bytes',
+    ),
+    default: null,
+    footnote: `${i18n('Default')}: true`,
   }),
   mempoolreplacement: Value.select({
     name: i18n('Mempool Replacement'),
@@ -964,6 +983,8 @@ function fileToForm(
     permitbaredatacarrier,
     rejectparasites,
     rejecttokens,
+    rejectdeadbranches,
+    rejectbpub,
     mempoolreplacement,
     mempooltruc,
     permitbareanchor,
@@ -1041,6 +1062,8 @@ function fileToForm(
     permitbaredatacarrier,
     rejectparasites,
     rejecttokens,
+    rejectdeadbranches,
+    rejectbpub,
     mempoolreplacement: mempoolreplacement ?? 'default',
     mempooltruc: mempooltruc ?? 'default',
     permitbareanchor,
@@ -1143,6 +1166,8 @@ function formToFile(
     permitbaredatacarrier,
     rejectparasites,
     rejecttokens,
+    rejectdeadbranches,
+    rejectbpub,
     mempoolreplacement,
     mempooltruc,
     permitbareanchor,
@@ -1252,6 +1277,8 @@ function formToFile(
     permitbaredatacarrier: permitbaredatacarrier ?? undefined,
     rejectparasites: rejectparasites ?? undefined,
     rejecttokens: rejecttokens ?? undefined,
+    rejectdeadbranches: rejectdeadbranches ?? undefined,
+    rejectbpub: rejectbpub ?? undefined,
     mempoolreplacement:
       mempoolreplacement === 'default' ? undefined : mempoolreplacement,
     mempooltruc: mempooltruc === 'default' ? undefined : mempooltruc,

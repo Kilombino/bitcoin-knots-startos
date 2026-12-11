@@ -2,17 +2,19 @@
   <img src="icon.svg" alt="Bitcoin Knots Logo" width="21%">
 </p>
 
-# Bitcoin Knots (pre-RDTS) on StartOS
+# Bitcoin Knots on StartOS
 
 > Everything not listed in this document should behave the same as upstream
 > Bitcoin Knots. If a feature, setting, or behavior is not mentioned here, the
 > upstream documentation is accurate and fully applicable — see the
 > Documentation section of `instructions.md` for links.
 
-[Bitcoin Knots](https://github.com/bitcoinknots/bitcoin) is a derivative of Bitcoin Core with a larger set of policy controls and a built-in wallet surface. This flavor follows the same chain as Bitcoin Core: it is Knots without the BIP-110 (RDTS) softfork. Like the other bitcoind flavors it runs with an embedded I2P router beside it and, when pruned, a block-fetching RPC proxy in front.
+[Bitcoin Knots](https://github.com/bitcoinknots/bitcoin) is a derivative of Bitcoin Core with a larger set of policy controls and a built-in wallet surface. This package runs the official Bitcoin Knots release and follows the chain that release enforces, including the proof-of-work change at block 961,640, so it does not share blocks with Bitcoin Core past that height. Like the other bitcoind flavors it runs with an embedded I2P router beside it and, when pruned, a block-fetching RPC proxy in front.
 
 - **Upstream repo:** <https://github.com/bitcoinknots/bitcoin>
-- **Wrapper repo:** <https://github.com/Start9-Community/bitcoin-knots-prerdts-startos>
+- **Wrapper repo:** <https://github.com/Kilombino/bitcoin-knots-startos>
+
+**Why the package id is `bitcoind` and the flavor `#knots`.** Every Bitcoin Knots package StartOS users have run under the name "Bitcoin Knots" used id `bitcoind` with flavor `#knots`: Start9's original Knots package, the community-registry package maintained at [Horizon-btc/knots-startos](https://github.com/Horizon-btc/knots-startos) until it was delisted, and the re-signed builds of it served at registry.kilombino.com. StartOS matches updates by id and flavor, so keeping both is what lets those installs update in place, keeping their chain, wallets and settings, and what keeps dependents that ask for `bitcoind` at `#knots` working. Those releases went up to `#knots:29.5.1:4`; this package starts at `#knots:29.5.1:10`, leaving the revisions in between unused so a late release from the old line cannot share a version with different contents. The code descends from Start9's Knots package (now [Start9-Community/bitcoin-knots-prerdts-startos](https://github.com/Start9-Community/bitcoin-knots-prerdts-startos), whose history this repository keeps), which carries Start9's current bitcoind packaging; the Horizon package diverged from it in May 2026 and stayed on start-sdk 4.1.
 
 ---
 
@@ -43,7 +45,7 @@ The node binary does not come from a registry. The repo's own `Dockerfile` downl
 | Architectures | x86_64, aarch64, riscv64                                                    |
 | Entrypoint    | `bitcoind`                                                                  |
 
-Verification is a signer quorum rather than a single trusted key: `SHA256SUMS.asc` must carry good signatures from a quorum of **distinct** signers holding keys committed under `assets/release-keys/`, counted by primary fingerprint so that one signer's subkeys cannot vote twice, and the keyring is asserted equal to the pinned set so a stray key cannot join the count. Only then is the tarball checked against `SHA256SUMS`. The runtime image adds `curl` (the snapshot download shells out to it), `jq`, `yq`, `tini`, and `e2fsprogs`.
+Verification is a signer quorum rather than a single trusted key: `SHA256SUMS.asc` must carry good signatures from a quorum of **distinct** signers holding keys committed under `assets/release-keys/`, counted by primary fingerprint so that one signer's subkeys cannot vote twice, and the keyring is asserted equal to the pinned set so a stray key cannot join the count. Only then is the tarball checked against `SHA256SUMS`. The pinned signers are seven Guix builders whose keys are published in [bitcoinknots/guix.sigs](https://github.com/bitcoinknots/guix.sigs/tree/knots/builder-keys) (luke-jr, mhr6091, chrisguida, bitmoda, bitcoinmechanic, kwsantiago, leo-haf), and three of them must have signed; five did for the pinned release. The runtime image adds `curl` and `aria2` (the snapshot download shells out to them, over https and BitTorrent), `jq`, `yq`, and `e2fsprogs`.
 
 | Subcontainer   | Image                   | Lifetime                 | Purpose                                                                                                                                                                                                                                    |
 | -------------- | ----------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -68,7 +70,7 @@ Three volumes. Everything the node writes lives in one; the embedded I2P router 
 
 **Dependents mount the `public` volume (`rpcVolumeId`), never `main`**, which holds the wallets. `publish-rpc` writes `.cookie` (`rpcCookieName`, mode 0600) and `prune` (`rpcPruneName`, bitcoind's `prune` setting, `0` when unpruned) each time `bitcoind` becomes ready, each through a temp file and a rename; the published cookie is removed at the start of every run, so its absence means Bitcoin is down. Mount the volume, never a file in it: a file mount keeps the copy of the start it was made on.
 
-`store.json` sits inside the bitcoind data directory rather than on a volume of its own; it holds StartOS-side state, not upstream configuration. The Download UTXO Snapshot action additionally mounts the `main` volume's `tmp` subdirectory at `/tmp` inside its own subcontainer, so a part-downloaded snapshot occupies the data volume rather than container storage.
+`store.json` sits inside the bitcoind data directory rather than on a volume of its own; it holds StartOS-side state, not upstream configuration. The Download UTXO Snapshot action additionally mounts the `main` volume's `tmp` subdirectory at `/tmp` inside its own subcontainer and downloads into `tmp/snap/`, so a part-downloaded snapshot occupies the data volume rather than container storage. While a loaded snapshot is being validated, bitcoind keeps two chainstates: `chainstate_snapshot/` (the one in use) and `chainstate/` (the background one), and folds them into `chainstate/` when validation reaches the snapshot height.
 
 ## File Models
 
@@ -86,9 +88,9 @@ Three models, and ownership is decided per key rather than per file: some keys a
 
 **Enforced** — rewritten to a fixed value whenever the package writes the file: `rpcbind`, `rpcallowip`, `rpccookiefile`, `listen`, `discover`, `whitebind`, and `deprecatedrpc`. The first two are derived from whether the node is pruned; the rest are constants. `discover=0` keeps bitcoind from announcing the IP its peers see it at, which it would pair with the container port 58333 rather than the host's 8333; the node advertises a clearnet address only through `externalip`, which carries the published port. `rpcuser` and `rpcpassword` are modelled as "must be absent", so a value on disk is discarded on the next write rather than honoured. Unlike Bitcoin Core, `mempoolfullrbf` **is** configurable here.
 
-**Knots exposes far more policy than Core does**, and this package models all of it: parasite and token rejection, bare pubkey, anchor and datacarrier permissions, script and legacy-sigop limits, datacarrier cost, ancestor and descendant limits, dust relay fee, ephemeral and unknown-witness handling, mempool replacement and TRUC policy, coin-age and maturity relay floors, and block template sizing. Each is a plain configurable key with Knots' own default when unset.
+**Knots exposes far more policy than Core does**, and this package models all of it: parasite and token rejection, dead-branch and BPUB data counting, bare pubkey, anchor and datacarrier permissions, script and legacy-sigop limits, datacarrier cost, ancestor and descendant limits, dust relay fee, ephemeral and unknown-witness handling, mempool replacement and TRUC policy, coin-age and maturity relay floors, and block template sizing. Each is a plain configurable key with Knots' own default when unset.
 
-`consensusrules` is modelled but not exposed: this build never enforces RDTS, so the key is modelled as **must be absent** — a value on disk is discarded on the next write rather than honoured.
+`consensusrules` is not modelled. The release enforces its consensus rules on mainnet by itself, so no setting is needed; a `consensusrules` line written by an earlier package rides through untouched, and the release accepts it. `datacarriersize` is capped at 83 in the form because that is the release's own maximum: a larger value written by hand is lowered to 83 by bitcoind, which logs `Limiting datacarriersize to 83`.
 
 **Seeded at install and then yours.** Install overrides these and nothing else:
 
@@ -177,7 +179,9 @@ There is no setup wizard, no credential to enter, and no task raised at install 
 5. **Every start** runs `nocow` and `clean-chainstate-old` before bitcoind.
 6. **When sync completes**, `synced-true` posts a Sync Complete notification and clears the two cache settings. It fires once per data directory; a reindex resets the flag, so it fires again when that finishes.
 
-A switch from Bitcoin Core 28.x–31.x, or from **Bitcoin Knots (Legacy)** — the StartOS 0.3.5.1 Knots as the 0.4.0 update carries it over — keeps the data directory and runs as an update. Coming from Core, the mempool policy keys are reset so Knots' defaults apply, and Core's onion target is cleared from Tor (`tor-startos`'s `clearOnionTarget`): a Core release with the onion relay asks Tor to forward its Peer onion to port 58335, which this flavor doesn't bind, and the onion goes back to 58333; coming from Legacy, the config is kept as written. Bitcoin Knots (RDTS) is refused: it follows a different chain. A switch from Bitcoin Core 32.x is refused too, since it would move Core 32 data back to Knots 29.3: the update fails with a message saying so, and StartOS rolls back to Bitcoin Core with its data intact.
+**Updating from an earlier `#knots` release** (Horizon's community package or the registry.kilombino.com builds, up to `#knots:29.5.1:4`, all on start-sdk 4.1 or older) is an ordinary update that keeps the data directory, and so is a switch from the retired `#knotsrdts` flavor. The one migration, `up` of `#knots:29.5.1:10`, does two things. It decodes values the old `FileHelper.ini` writer had quoted or escaped in `bitcoin.conf`, without regrouping lines. And because those releases reached I2P through the separate I2Pd service, passing its SAM address on the command line rather than in `bitcoin.conf`, it sets `i2psam` to the embedded router whenever the old package would have used I2P (no `onlynet` line, or one that includes `i2p`), so I2P peering and `onlynet=i2p` survive the update. The new `i2pd` and `public` volumes are created empty. Every init then retires the old container-port 8333 peer binding and re-attaches its onion addresses to 58333 (see [Network Access and Interfaces](#network-access-and-interfaces)). The update cannot be reversed: there is no `down` migration.
+
+**There is no switch to or from Bitcoin Core or the other bitcoind flavors.** They do not follow the proof-of-work change at block 961,640, so a data directory past that block from one of them is not a chain this release can continue, and the reverse holds too. Uninstall one (which deletes its blockchain data) and install the other.
 
 ## Actions
 
@@ -217,13 +221,21 @@ All three are idempotent: deleting a file that is already gone succeeds.
 
 ### Download UTXO Snapshot (assumeutxo)
 
-Bootstraps a new node from a UTXO snapshot instead of waiting out a full sync. Run it on a node that is still syncing; it is hidden once the node is fully synced, and disabled while a download is running or a snapshot is already loaded.
+Bootstraps a new node from a UTXO snapshot instead of waiting out a full sync. Run it on a node that is still syncing; it is hidden once the node is fully synced, and disabled while a download is running or a snapshot is already loaded. The form asks for two things.
 
-- **What it changes:** downloads the snapshot into `tmp/` on the `main` volume, loads it with `loadtxoutset` as the active chainstate, and sets `snapshotInUse` in `store.json`.
-- **Cost:** hours. The download is bounded by a transfer-speed floor rather than a deadline, and it then waits — up to six hours — for the node's headers to reach the snapshot height before loading. Background sync from genesis continues underneath and eventually validates up to that height.
-- **What happens next:** the action returns as soon as the download starts, so the work outlives the request. Success is visible as the chainstate jumping forward; failure arrives as a [task](#tasks).
-- **Repeat safety:** safe to re-run, but not resumable across attempts. The temporary file is deleted whether the attempt succeeded or failed — `loadtxoutset` consumes it — so a retry downloads from scratch.
-- **Trust:** the snapshot is checked against a hash compiled into bitcoind, but the URL is fetched before that check, so only use a source you trust. A file you serve yourself over the LAN is a good one.
+- **Snapshot:** block 910,000 (the default) or block 976,000. Both are in this release's `m_assumeutxo_data`, so `loadtxoutset` accepts nothing else. 910,000 is the same snapshot Bitcoin Core 30 uses; 976,000 is later and leaves about 66,000 fewer blocks to sync afterwards.
+- **Source:** BitTorrent (the default), which uses the magnet link pinned in `startos/actions/assumeutxo.ts` for that height and downloads with `aria2c`, or an https URL you supply, downloaded with `curl` (https only, redirects to http refused, capped at the snapshot's exact size).
+
+| Snapshot | File size (bytes) | File SHA-256                                                       | Torrent                                                                                  |
+| -------- | ----------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| 910,000  | 9,637,809,744     | `6ac0208110d6d6c0783c50ea825aae32f5229cf1dcb63ac986543e95aa0306bf` | `btih:7019437a2b1530624b100c0795cfc5f90b8322ca`, published with bitcoin/bitcoin#33274    |
+| 976,000  | 9,517,597,408     | `bfd2460a55ae1d2e94b9957ccd512ae027855feed1dbef996cfed0abebe5d123` | `btih:3cf7e4d15841f116856f6f19bf2ac15b1dbae2c3`, published with bitcoinknots/bitcoin#444 |
+
+- **What it changes:** downloads `utxo-<height>.dat` into `tmp/snap/` on the `main` volume, checks its size and SHA-256 against the table above, waits for the header of the snapshot's base block, loads it with `loadtxoutset` as the active chainstate, and sets `snapshotInUse` in `store.json`. `loadtxoutset` then checks the UTXO set against the hash compiled into bitcoind, so the file hash is a fast early check and the compiled hash is the one that decides.
+- **Cost:** the download is about 9.6 GB, and the action refuses to start with less than twice the snapshot size plus 2 GiB free, because the chainstate built from it is about as large again. BitTorrent stops after 30 minutes without progress; https stops after two minutes below 1 KB/s and retries six times. Loading takes around 20 minutes on modest hardware. It then waits up to six hours for headers to reach the snapshot height.
+- **What happens next:** the action returns as soon as the download starts, so the work outlives the request; the service log shows `assumeutxo:` lines for each step. Once loaded, Blockchain Sync tracks the sync from the snapshot to the tip, and **Background Validation** tracks the blocks from genesis to the snapshot height, which the node downloads and validates in the background. When that finishes bitcoind discards the snapshot chainstate. Failure arrives as a [task](#tasks).
+- **Repeat safety:** a failed download is kept in `tmp/snap/` and the next attempt resumes it; a file of the wrong size or hash is deleted. Choosing the other height deletes the first height's partial download. After a successful load the file is deleted.
+- **Trust:** nothing is loaded unless both the file hash and the compiled UTXO-set hash match. Until background validation finishes, the node's view of coins below the snapshot height rests on the hash compiled into the release.
 
 ### Runtime Information
 
@@ -260,23 +272,23 @@ One task, and it exists only to report a failure that happens after the action t
 
 `important` rather than `critical`, deliberately: a node without a snapshot syncs normally, so nothing should be blocked. The task can return — a second failed attempt raises it again with the new error.
 
-**There is no RDTS opt-in task here.** That belongs to the RDTS flavor, which follows a different chain; this one does not.
+**There is no consensus opt-in task.** The release enforces its consensus rules on mainnet without any setting.
 
 ## Health Checks
 
 Eight checks at most. Three of them can never report a failure, because they describe the node's reachability posture rather than its health, and one never reports anything else.
 
-| Check           | Displayed       | Probes                                                                                       | Grace       | Present                                    |
-| --------------- | --------------- | -------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------ |
-| `bitcoind`      | RPC             | Waits for `.cookie` to appear, then that the RPC port is listening                           | SDK default | always                                     |
-| `sync-progress` | Blockchain Sync | `getblockchaininfo` plus `getchaintips`, every 30 s (5 s while starting or failing)          | —           | always                                     |
-| `index-sync`    | Index Sync      | `getindexinfo`, plus `getblockchaininfo` only while an index is behind, on the same schedule | —           | always                                     |
-| `i2pd`          | I2P             | i2pd's I2PControl `RouterInfo` on loopback                                                   | 5 minutes   | while I2P is enabled                       |
-| `i2p`           | I2P             | nothing — a `disabled` placeholder in place of the daemon check                              | —           | while I2P is off, or excluded by `onlynet` |
-| `tor`           | Tor             | Tor's installed and running state, and whether an onion address is published                 | —           | always                                     |
-| `clearnet`      | Clearnet        | Whether a non-onion address is published                                                     | —           | always                                     |
-| `deprecated`    | Deprecated      | nothing — a permanent `failure` pointing to Bitcoin Knots SHA256 and Bitcoin Core            | —           | always                                     |
-| `proxy`         | RPC Proxy       | That the proxy's port is listening                                                           | —           | while the node is pruned                   |
+| Check                   | Displayed             | Probes                                                                                                      | Grace       | Present                                    |
+| ----------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------ |
+| `bitcoind`              | RPC                   | Waits for `.cookie` to appear, then that the RPC port is listening                                          | SDK default | always                                     |
+| `sync-progress`         | Blockchain Sync       | `getblockchaininfo` plus `getchaintips`, every 30 s (5 s while starting or failing)                         | —           | always                                     |
+| `background-validation` | Background Validation | `getchainstates`, plus `getblockheader` of the snapshot base while one is unvalidated, on the same schedule | —           | always                                     |
+| `index-sync`            | Index Sync            | `getindexinfo`, plus `getblockchaininfo` only while an index is behind, on the same schedule                | —           | always                                     |
+| `i2pd`                  | I2P                   | i2pd's I2PControl `RouterInfo` on loopback                                                                  | 5 minutes   | while I2P is enabled                       |
+| `i2p`                   | I2P                   | nothing — a `disabled` placeholder in place of the daemon check                                             | —           | while I2P is off, or excluded by `onlynet` |
+| `tor`                   | Tor                   | Tor's installed and running state, and whether an onion address is published                                | —           | always                                     |
+| `clearnet`              | Clearnet              | Whether a non-onion address is published                                                                    | —           | always                                     |
+| `proxy`                 | RPC Proxy             | That the proxy's port is listening                                                                          | —           | while the node is pruned                   |
 
 **`bitcoind` failing** means the RPC port never opened. The cookie is deleted at the start of every run and recreated by bitcoind itself, so a check still waiting on it is one where bitcoind is not reaching the point of serving RPC — read the service logs for a startup or database error rather than looking for a networking fault.
 
@@ -294,32 +306,32 @@ The empty-network-database case is usually not an I2P fault. Reseeding resolves 
 
 **`tor` and `clearnet` cannot fail.** Each reports `disabled` when its transport is off or excluded by `onlynet`, and otherwise success, with the message distinguishing inbound-and-outbound (an address of that kind is published on the peer interface) from outbound-only. A node with no published address is healthy; it simply cannot receive connections.
 
-**`deprecated` always fails, by design.** This flavor is frozen at the last Knots release before RDTS, and Bitcoin Knots SHA256 is its successor. The check tells the user to switch to it or to Bitcoin Core; both accept this flavor's data and keep the synced chain. No dependent requires this check, so it blocks nothing.
+**`background-validation` only matters after a UTXO snapshot.** A loaded snapshot becomes the active chainstate, so `initialblockdownload` clears at the tip and `sync-progress` succeeds while the blocks beneath the snapshot are still being downloaded and validated. This check reads `getchainstates`: with no unvalidated snapshot chainstate it reports success ("Every block is validated"); otherwise `loading`, with the background chainstate's height as a percentage of the snapshot height. `synced-true` requires it, so Sync Complete, the dbcache reduction and clearing `snapshotInUse` wait until history is validated. Dependents that read from genesis can require it alongside `sync-progress`.
 
 ## Backups and Restore
 
 `main` and `i2pd` are copied wholesale, each with its own exclude list rooted at the volume (a wallet may share a name with an excluded path, so no pattern may match below the root); `public` is not backed up. There is no dump step and no database engine involved. What makes the backup small is the exclude list, and what it excludes is everything the node can rebuild for itself.
 
-- **Excluded from `main`:** `blocks/`, `chainstate/`, `indexes/`, and `.cookie` (regenerated every start). That is the entire chain, so a backup is megabytes rather than hundreds of gigabytes. Wallet journals are kept, so a wallet caught mid-write restores consistently.
+- **Excluded from `main`:** `blocks/`, `chainstate/`, `chainstate.old/`, `chainstate_snapshot/`, `indexes/`, the snapshot download directory `tmp/snap/`, and `.cookie` (regenerated every start). That is the entire chain, so a backup is megabytes rather than hundreds of gigabytes. Wallet journals are kept, so a wallet caught mid-write restores consistently.
 - **Excluded from `i2pd`:** the router's `netDb/`, `peerProfiles/`, `addressbook/`, `tags/`, `certificates/`, and pidfile — all re-derived by reseeding. `router.info` is derived too but is kept: restoring `router.keys` without it lands i2pd on a "malformed, creating new" path that emits one `Identity` parse error per netDb entry before it recovers.
 - **Included:** `bitcoin.conf`, `store.json`, wallet files, `peers.dat`, and i2pd's own `i2pd.conf` and router keys.
 
-**A restore does not restore a synced node.** It restores the configuration, the wallets, and the package's own state; the node then performs a full Initial Block Download, rebuilding whichever indexes are enabled as it goes, and the I2P router reseeds from nothing. Download UTXO Snapshot is the supported way to shorten that wait. Until the sync finishes, a restored wallet's balance is only as complete as the chain the node has actually verified.
+**A restore does not restore a synced node.** It restores the configuration, the wallets, and the package's own state, resetting `fullySynced` and `snapshotInUse` since no chainstate comes back; the node then performs a full Initial Block Download, rebuilding whichever indexes are enabled as it goes, and the I2P router reseeds from nothing. Download UTXO Snapshot is the supported way to shorten that wait. Until the sync finishes, a restored wallet's balance is only as complete as the chain the node has actually verified.
 
 ## Limitations and Differences
 
 1. **Blockchain data is never backed up.** A restore re-syncs the chain from the network.
 2. **`rpcuser` and `rpcpassword` are not supported.** They are removed from `bitcoin.conf` on every write; authentication is the `.cookie` file or an `rpcauth` user created through the action.
-3. **`mempoolfullrbf` cannot be set** — it is modelled as must-be-absent and is deleted like the credential pair above.
+3. **Two snapshots only.** Download UTXO Snapshot offers the heights compiled into the release and pinned in the package (910,000 and 976,000), from the pinned torrent or an https URL. It cannot load a file already on the server or on a shared folder.
 4. **Pruning is chosen by disk size**, not asked for, and pruning forces `txindex` off.
 5. **`getblock` verbosity 2 still fails for a pruned block.** The proxy intercepts verbosity 0 and 1 only. Verbosity 2 could not be answered faithfully anyway: its per-input fee fields need undo data a pruned node no longer holds.
 6. **CJDNS is unavailable.** StartOS provides no CJDNS transport, so it is not offered as an `onlynet` option — though one hand-written into `bitcoin.conf` is preserved rather than dropped. Clearnet, Tor, and I2P are all fully supported.
 7. **i2pd tuning is not in the StartOS UI.** Log level, bandwidth class, transit share, tunnel limits, and the web console are edited in `i2pd.conf` on the `i2pd` volume. The embedded router relays nothing for the I2P network (`notransit=true`); run the standalone i2pd service if you want to contribute transit capacity.
 8. **Shutdown is allowed five minutes** to flush the databases before SIGKILL.
 9. **The I2P router is emulated on riscv64**, which has no upstream i2pd image.
-10. **This flavor never enforces RDTS.** It follows the same chain as Bitcoin Core; the RDTS flavor is a separate package and a separate chain.
+10. **This package follows the chain the official Bitcoin Knots release enforces**, including its proof-of-work change at block 961,640. It cannot share data with Bitcoin Core or the other bitcoind flavors past that block, and no switch between them is offered.
 11. **Every Wallet action is disabled when the running node has its wallet disabled**, and all of them require the service to be running.
-12. **The repo maintains one branch per flavor**, each published as the same `bitcoind` package. Release notes and pinned upstream versions differ between them.
+12. **Only the `#knots` flavor of `bitcoind` lives here.** Bitcoin Core and the other Knots flavors are separate repositories published under the same package id.
 
 ---
 
@@ -327,6 +339,7 @@ The empty-network-database case is usually not an I2P fault. Reseeding resolves 
 
 ```yaml
 package_id: bitcoind
+flavor: knots
 image: ./Dockerfile # upstream release binaries on debian:stable-slim
 architectures:
   - x86_64
@@ -384,6 +397,7 @@ tasks:
 health_checks:
   - bitcoind # the daemon's ready check, displayed "RPC"
   - sync-progress # displayed "Blockchain Sync"
+  - background-validation # displayed "Background Validation"
   - index-sync # displayed "Index Sync"
   - i2pd # displayed "I2P"; only while I2P is enabled
   - i2p # displayed "I2P"; the disabled placeholder otherwise

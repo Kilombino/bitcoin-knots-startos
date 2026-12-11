@@ -16,7 +16,11 @@ export const seedFiles = sdk.setupOnInit(async (effects, kind) => {
   if (!kind) return
 
   // install, update, restore
-  await storeJson.merge(effects, {})
+  // A restore brings back no chainstate.
+  await storeJson.merge(
+    effects,
+    kind === 'restore' ? { fullySynced: false, snapshotInUse: false } : {},
+  )
   await i2pdConfFile.merge(effects, {})
 
   if (kind === 'install') {

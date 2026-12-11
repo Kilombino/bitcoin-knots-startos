@@ -9,8 +9,10 @@ WORKDIR /build
 
 RUN apt-get update && apt-get install -y wget pgp ca-certificates
 
-# Pinned Bitcoin Knots release signers. Each has signed recent Knots
-# 29.x releases. Build requires REQUIRED_QUORUM DISTINCT signers from
+# Pinned Bitcoin Knots release signers: Guix builders whose keys are in
+# bitcoinknots/guix.sigs builder-keys/ and who have signed recent Knots 29.x
+# releases (luke-jr, mhr6091, chrisguida, bitmoda, bitcoinmechanic,
+# kwsantiago, leo-haf). Build requires REQUIRED_QUORUM DISTINCT signers from
 # this set; signatures from non-pinned signers are ignored. Adding a
 # signer here is an explicit trust decision — do not delegate to
 # upstream key directories or keyservers.
@@ -23,7 +25,9 @@ ENV PINNED_FINGERPRINTS="\
 1A3E761F19D2CC7785C5502EA291A2C45D0C504A \
 1D5889CB9E0564C154E18BB512EC9519DB43CC27 \
 658E64021E5793C6C4E15E45C2E581F5B998F30E \
+72D4311698276372A35DEBE682D53120171FD843 \
 95636F3538D9262765AB29BEE952E584CA8C0F45 \
+A47D99B6DB0D715D40C59A2023AE8A8EA7E24E38 \
 DAED928C727D3E613EC46635F5073C4F4882FFFC"
 ENV REQUIRED_QUORUM=3
 
@@ -102,9 +106,12 @@ ENV BITCOIN_DATA=/root/.bitcoin
 ENV BITCOIN_PREFIX=/opt/bitcoin
 ENV PATH=${BITCOIN_PREFIX}/bin:$PATH
 
-# curl is load-bearing: the assumeutxo action shells out to it in this image
-# to download the UTXO snapshot.
-RUN apt-get update && apt-get install -y curl e2fsprogs jq yq
+# curl and aria2 are load-bearing: the assumeutxo action shells out to them in
+# this image to download the UTXO snapshot over https or BitTorrent.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        aria2 ca-certificates curl e2fsprogs jq yq && \
+    rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /build/bin/bitcoind ${BITCOIN_PREFIX}/bin/
 COPY --from=builder /build/bin/bitcoin-cli ${BITCOIN_PREFIX}/bin/

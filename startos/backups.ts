@@ -1,9 +1,20 @@
 import { sdk } from './sdk'
+import { snapshotDownloadDir } from './utils'
+
+// Rebuilt by the node, or scratch space: none of it is worth a backup.
+const excludedDataDirs = [
+  'blocks',
+  'chainstate',
+  'chainstate.old',
+  'chainstate_snapshot',
+  'indexes',
+  snapshotDownloadDir,
+]
 
 export const { createBackup, restoreInit } = sdk.setupBackups(async () =>
   sdk.Backups.ofVolumes('main')
     .setOptions({
-      exclude: ['/blocks/', '/chainstate/', '/indexes/', '/.cookie'],
+      exclude: [...excludedDataDirs.map((dir) => `/${dir}/`), '/.cookie'],
     })
     .addVolume('i2pd', {
       options: {

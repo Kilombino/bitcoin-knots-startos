@@ -13,6 +13,7 @@ import {
   bitcoinMounts,
   ChainTip,
   GetBlockchainInfo,
+  GetChainstates,
   peerPortInternal,
   rootDir,
   rpccookiefile,
@@ -420,6 +421,50 @@ export const main = sdk.setupMain(async ({ effects }) => {
       },
       requires: ['bitcoind'],
     })
+    // A loaded UTXO snapshot clears initialblockdownload at the tip while the
+    // blocks beneath its base are still being downloaded and validated.
+    .addHealthCheck('background-validation', {
+      ready: {
+        display: i18n('Background Validation'),
+        trigger: sdk.trigger.statusTrigger(30_000, {
+          starting: 5_000,
+          failure: 5_000,
+        }),
+        fn: async (signal) => {
+          const res = await probe<GetChainstates>(signal, 'getchainstates')
+          if ('health' in res) return res.health
+
+          const { chainstates } = res.value
+          const snapshot = chainstates.find(
+            (c) => c.snapshot_blockhash && !c.validated,
+          )
+          if (!snapshot?.snapshot_blockhash)
+            return {
+              result: 'success' as const,
+              message: i18n('Every block is validated'),
+            }
+
+          const baseRes = await probe<{ height: number }>(
+            signal,
+            'getblockheader',
+            snapshot.snapshot_blockhash,
+          )
+          if ('health' in baseRes) return baseRes.health
+
+          const background = chainstates.find((c) => !c.snapshot_blockhash)
+          return {
+            result: 'loading' as const,
+            message: i18n('Validating historical blocks: ${percentage}%', {
+              percentage: (
+                ((background?.blocks ?? 0) / baseRes.value.height) *
+                100
+              ).toFixed(2),
+            }),
+          }
+        },
+      },
+      requires: ['bitcoind'],
+    })
     .addOneshot('synced-true', {
       subcontainer: null,
       exec: {
@@ -447,7 +492,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
           return null
         },
       },
-      requires: ['sync-progress'],
+      requires: ['sync-progress', 'background-validation'],
     })
     /**
      * Secondary indexes are built by a background thread that sync-progress
@@ -699,24 +744,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
     requires: [],
   })
 
-  // Fails permanently: this flavor is frozen at the last Knots release before RDTS.
-  const withDeprecation = withClearnet.addHealthCheck('deprecated', {
-    ready: {
-      display: i18n('Deprecated'),
-      gracePeriod: 0,
-      trigger: sdk.trigger.onceTrigger,
-      fn: () => ({
-        result: 'failure' as const,
-        message: i18n(
-          'Bitcoin Knots (pre-RDTS) stays on Knots 29.3 and will receive no newer Bitcoin releases. Switch to Bitcoin Knots SHA256, its successor, or to Bitcoin Core. Either keeps your synced chain.',
-        ),
-      }),
-    },
-    requires: [],
-  })
-
   // RPC proxy (conditional, enabled when pruning)
-  return withDeprecation.addDaemon('proxy', async () => {
+  return withClearnet.addDaemon('proxy', async () => {
     if (!bitcoinConf.prune) return null
 
     const subcontainer = await sdk.SubContainer.eager(

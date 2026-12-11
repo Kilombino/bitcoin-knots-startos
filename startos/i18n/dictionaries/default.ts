@@ -97,14 +97,9 @@ const dict = {
 
   // actions/assumeutxo.ts
   'UTXO Snapshot URL': 1000,
-  'URL of UTXO Snapshot to bootstrap bitcoin': 1001,
   'Download UTXO Snapshot (assumeutxo)': 1002,
-  'assumeutxo is a feature that allows fast bootstrapping of a validating bitcoind instance. It may take some additional time for any blocks between the snapshot blockheight and the tip to be downloaded and validated. While the snapshot is in use the IBD will continue in the background until it validates up to the snapshot blockheight': 1003,
-  "While any downloaded snapshot will be checked against a hash that's been hardcoded in source code, this action will download anything at the provided URL to the server - Only download from trusted sources!": 1004,
   'Download in progress...': 1005,
   'Snapshot in use': 1006,
-  'Snapshot download in progress. Upon successful download the snapshot will be loaded as the active chainstate and any blocks between the snapshot blockheight and tip will be downloaded and verified. Blocks from genesis to the snapshot blockheight will continue to be verfied in the background. Once the IBD catches up to the snapshot height the chain will have been fully validated': 1007,
-  'Must be an http(s) URL ending in .dat': 1008,
   'Previous attempt to download Snapshot failed: ${error}': 1009,
 
   // actions/runtimeInfo.ts
@@ -450,8 +445,26 @@ const dict = {
   'Sends the entire balance of wallet ${wallet} on this node. A sent transaction cannot be reversed: check the address before you submit.': 3201,
   'Must be an amount greater than 0, with up to 8 decimal places.': 3202,
   'Must be greater than 0 and at most 1000 sat/vB, with up to 3 decimal places.': 3203,
-  Deprecated: 3300,
-  'Bitcoin Knots (pre-RDTS) stays on Knots 29.3 and will receive no newer Bitcoin releases. Switch to Bitcoin Knots SHA256, its successor, or to Bitcoin Core. Either keeps your synced chain.': 3301,
+  'Reject Dead Branches': 3303,
+  'Count data in a conditional branch that a pushed constant makes unreachable as data carrier bytes; the OP_FALSE OP_IF envelope is counted either way': 3304,
+  'Reject BPUB': 3305,
+  'Count the witness scripts of inputs that carry a BPUB file as non-standard data carrier bytes': 3306,
+  'Background Validation': 3307,
+  'Every block is validated': 3308,
+  'Validating historical blocks: ${percentage}%': 3309,
+  Snapshot: 3310,
+  'The block height of the UTXO snapshot to load. Both are compiled into this Bitcoin Knots release. 976,000 leaves fewer blocks to download after loading.': 3311,
+  'Block 910,000': 3312,
+  'Block 976,000': 3313,
+  Source: 3314,
+  'BitTorrent uses the magnet link built into this package for the chosen snapshot. An https URL must serve exactly that snapshot file.': 3315,
+  BitTorrent: 3316,
+  'https URL': 3317,
+  'An https URL serving the snapshot file for the chosen height': 3318,
+  'Must be an https URL ending in .dat': 3319,
+  'Start a new node from a UTXO snapshot instead of from block 0. The node downloads the snapshot, checks the file against its known SHA-256, and loads it; Bitcoin Knots then checks its contents against the hash compiled into the release. The node syncs from the snapshot to the tip and is usable from there, while it downloads and validates every block below the snapshot in the background.': 3320,
+  'The download is about 9.6 GB and the node needs about twice that free while it loads the snapshot. Until background validation finishes, balances rest on the snapshot hash compiled into Bitcoin Knots.': 3321,
+  'Snapshot download in progress. Once the file is downloaded and its SHA-256 checked, the node loads it as the active chainstate and syncs from the snapshot to the tip. Blocks from genesis to the snapshot height are validated in the background; the Background Validation health check shows how far it has got.': 3322,
 } as const
 
 /**

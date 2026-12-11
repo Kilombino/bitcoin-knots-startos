@@ -1,14 +1,16 @@
 {
-  "name": "bitcoin-knots-prerdts-startos",
+  "name": "bitcoin-knots-startos",
   "scripts": {
-    "test": "node --experimental-strip-types --test test/*.test.ts test/*.test.cjs"
+    "test": "tsx --test test/*.test.ts test/*.test.cjs"
   },
   "dependencies": {
-    "@start9labs/start-sdk": "5.0.0",
-    "diskusage": "^1.2.0",
+    "@start9labs/start-sdk": "5.0.1",
     "tor-startos": "github:Start9Labs/tor-startos#next"
   },
   "overrides": {
     "@start9labs/start-sdk": "$@start9labs/start-sdk"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
   }
 }

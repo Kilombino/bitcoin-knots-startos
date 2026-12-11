@@ -1,16 +1,19 @@
 import { FileHelper, IMPOSSIBLE, T, VersionInfo } from '@start9labs/start-sdk'
-import { rm } from 'fs/promises'
-import { clearOnionTarget } from 'tor-startos/startos/utils/target'
 import {
   bitcoinConfFile,
   decodeLegacyBitcoinConf,
-  firstLegacyIncompatibleKey,
 } from '../fileModels/bitcoin.conf'
-import { sdk } from '../sdk'
-import { peerHostId, peerPortInternal } from '../utils'
+import { i2PSamAddress } from '../utils'
 
 const bitcoinConfText = FileHelper.string(bitcoinConfFile.path)
 
+type Migration = { effects: T.Effects }
+
+/**
+ * Every earlier `#knots` release, and `#knotsrdts`, wrote bitcoin.conf with
+ * FileHelper.ini. Its quoting differs from the verbatim writer this package
+ * uses, so decode those values once; lines it did not encode pass through.
+ */
 const rewriteConf = async ({ effects }: Migration) => {
   await bitcoinConfText.update(effects, (text) =>
     text === null ? null : decodeLegacyBitcoinConf(text),
@@ -18,142 +21,51 @@ const rewriteConf = async ({ effects }: Migration) => {
 }
 
 /**
- * Reset all mempool settings to undefined so the new flavor's upstream
- * defaults take effect.
+ * Up to #knots:29.5.1:4 the node reached I2P through the separate I2Pd
+ * service, passing its SAM address on the command line whenever `onlynet`
+ * did not exclude i2p, so bitcoin.conf carries no `i2psam`. This package runs
+ * its own router, switched on by `i2psam`, as on a fresh install. Keep I2P on
+ * where the old package would have used it; without this the file model would
+ * also drop `onlynet=i2p`.
  */
-/** Bitcoin Core's onion relay, which this flavor doesn't bind. */
-const coreOnion = {
-  packageId: 'bitcoind',
-  hostId: peerHostId,
-  internalPort: peerPortInternal,
+const keepI2p = async ({ effects }: Migration) => {
+  const text = await bitcoinConfText.read().once()
+  if (text === null) return
+  const onlynet = [...text.matchAll(/^[ \t]*onlynet[ \t]*=[ \t]*(\S+)/gm)].map(
+    (m) => m[1],
+  )
+  if (onlynet.length === 0 || onlynet.includes('i2p'))
+    await bitcoinConfFile.merge(effects, { raw: { i2psam: i2PSamAddress } })
 }
 
-const mempoolReset = {
-  // Shared mempool settings
-  persistmempool: undefined,
-  maxmempool: undefined,
-  mempoolexpiry: undefined,
-  mempoolfullrbf: undefined,
-  permitbaremultisig: undefined,
-  datacarrier: undefined,
-  datacarriersize: undefined,
-  // Knots-specific mempool settings
-  permitbaredatacarrier: undefined,
-  rejectparasites: undefined,
-  rejecttokens: undefined,
-  mempoolreplacement: undefined,
-  mempooltruc: undefined,
-  permitbareanchor: undefined,
-  permitephemeral: undefined,
-  minrelaytxfee: undefined,
-  bytespersigop: undefined,
-  bytespersigopstrict: undefined,
-  maxtxlegacysigops: undefined,
-  limitancestorcount: undefined,
-  limitancestorsize: undefined,
-  limitdescendantcount: undefined,
-  limitdescendantsize: undefined,
-  permitbarepubkey: undefined,
-  maxscriptsize: undefined,
-  datacarriercost: undefined,
-  acceptnonstddatacarrier: undefined,
-  dustrelayfee: undefined,
-  acceptunknownwitness: undefined,
-  minrelaycoinblocks: undefined,
-  minrelaymaturity: undefined,
+const fromLegacyKnots = async (options: Migration) => {
+  await rewriteConf(options)
+  await keepI2p(options)
 }
-
-type Migration = { effects: T.Effects }
-
-const fromCore = {
-  up: async ({ effects }: Migration) => {
-    await bitcoinConfFile.merge(effects, mempoolReset)
-    await clearOnionTarget(sdk, effects, coreOnion)
-  },
-  down: async ({ effects }: Migration) => {
-    await bitcoinConfFile.merge(effects, mempoolReset)
-  },
-}
-
-const fromCore30 = {
-  ...fromCore,
-  up: async (options: Migration) => {
-    await fromCore.up(options)
-    await rm('/media/startos/volumes/main/indexes/coinstatsindex', {
-      recursive: true,
-      force: true,
-    }).catch(console.error)
-  },
-}
-
-const fromCore31 = {
-  ...fromCore,
-  up: async (options: Migration) => {
-    await fromCore30.up(options)
-    await rm('/media/startos/volumes/main/fee_estimates.dat', {
-      force: true,
-    }).catch(console.error)
-  },
-}
-
-const legacyCoreBridge = (migration: typeof fromCore) => ({
-  up: async (options: Migration) => {
-    await rewriteConf(options)
-    await migration.up(options)
-  },
-  down: async (options: Migration) => {
-    const text = await bitcoinConfText.read().once()
-    const key = text === null ? undefined : firstLegacyIncompatibleKey(text)
-    if (key !== undefined) {
-      throw new Error(
-        `This older Bitcoin Core release cannot preserve the ${key} setting. Change that setting or choose a newer Bitcoin Core release.`,
-      )
-    }
-    await migration.down(options)
-  },
-})
 
 export const current = VersionInfo.of({
-  version: '#knotsprerdts:29.3:40',
+  version: '#knots:29.5.1:10',
   releaseNotes: {
     en_US:
-      'Rebuilt with StartOS SDK 5.0, which requires StartOS 0.4.3 or newer. Stopping Bitcoin no longer waits on a health check that is still running, and its peer and ZMQ ports are forwarded over TCP only. An empty Connect list in Peer Settings turns off automatic outbound connections. Block Notify commands that contain `=` or `;` or start with `[` now run as entered, and Block Notify can no longer contain `#`. The built-in I2P router now uses i2pd 3.0. Wallet actions are disabled when the running node has its wallet turned off, including from an included config file.',
+      'Rebuilt on StartOS SDK 5.0.1, which requires StartOS 0.4.3 or newer. Bitcoin Knots 29.5.1 is unchanged. The node now runs its own I2P router instead of depending on the I2Pd service. Download UTXO Snapshot offers the 910,000 and 976,000 snapshots over BitTorrent or https and checks the file against its known SHA-256 before loading it, and a new Background Validation health check shows how far the blocks beneath the snapshot have been validated. Snapshot data is no longer included in backups. Mempool settings gain Reject Dead Branches and Reject BPUB.',
     es_ES:
-      'Reconstruido con el SDK 5.0 de StartOS, que requiere StartOS 0.4.3 o posterior. Detener Bitcoin ya no espera a una comprobación de estado en curso, y sus puertos de pares y ZMQ se reenvían solo por TCP. Una lista vacía en el modo Conectar de los ajustes de pares desactiva las conexiones salientes automáticas. Los comandos de Notificación de bloque que contienen `=` o `;` o empiezan por `[` ahora se ejecutan tal como se introducen, y Notificación de bloque ya no puede contener `#`. El enrutador I2P integrado ahora usa i2pd 3.0. Las acciones de monedero se desactivan cuando el nodo en ejecución tiene el monedero desactivado, incluso desde un archivo de configuración incluido.',
+      'Reconstruido con el SDK 5.0.1 de StartOS, que requiere StartOS 0.4.3 o posterior. Bitcoin Knots 29.5.1 no cambia. El nodo ahora usa su propio enrutador I2P en lugar de depender del servicio I2Pd. Descargar instantánea UTXO ofrece las instantáneas de 910.000 y 976.000 por BitTorrent o https y comprueba el archivo contra su SHA-256 conocido antes de cargarlo, y una nueva comprobación de estado, Validación en segundo plano, muestra cuánto se ha validado de los bloques por debajo de la instantánea. Los datos de la instantánea ya no se incluyen en las copias de seguridad. Los ajustes del mempool incorporan Rechazar ramas muertas y Rechazar BPUB.',
     de_DE:
-      'Mit StartOS SDK 5.0 neu gebaut, das StartOS 0.4.3 oder neuer erfordert. Das Stoppen von Bitcoin wartet nicht mehr auf eine laufende Zustandsprüfung, und seine Peer- und ZMQ-Ports werden nur noch über TCP weitergeleitet. Eine leere Liste im Modus Verbinden deaktiviert automatische ausgehende Verbindungen. Blockbenachrichtigungs-Befehle, die `=` oder `;` enthalten oder mit `[` beginnen, werden jetzt genau wie eingegeben ausgeführt, und die Blockbenachrichtigung darf kein `#` mehr enthalten. Der integrierte I2P-Router verwendet jetzt i2pd 3.0. Wallet-Aktionen sind deaktiviert, wenn die Wallet im laufenden Knoten ausgeschaltet ist, auch über eine eingebundene Konfigurationsdatei.',
+      'Mit StartOS SDK 5.0.1 neu gebaut, das StartOS 0.4.3 oder neuer erfordert. Bitcoin Knots 29.5.1 bleibt unverändert. Der Knoten betreibt jetzt seinen eigenen I2P-Router, statt vom I2Pd-Dienst abzuhängen. UTXO-Snapshot herunterladen bietet die Snapshots 910.000 und 976.000 über BitTorrent oder https an und prüft die Datei vor dem Laden gegen ihren bekannten SHA-256, und die neue Statusprüfung Hintergrundvalidierung zeigt, wie weit die Blöcke unterhalb des Snapshots validiert sind. Snapshot-Daten sind nicht mehr Teil von Backups. Die Mempool-Einstellungen erhalten Tote Zweige ablehnen und BPUB ablehnen.',
     pl_PL:
-      'Przebudowano z użyciem StartOS SDK 5.0, który wymaga StartOS 0.4.3 lub nowszego. Zatrzymanie Bitcoina nie czeka już na trwającą kontrolę stanu, a jego porty peer i ZMQ są przekierowywane wyłącznie przez TCP. Pusta lista w trybie Połącz wyłącza automatyczne połączenia wychodzące. Polecenia Powiadomienia o bloku zawierające `=` lub `;` albo zaczynające się od `[` są teraz uruchamiane dokładnie tak, jak je wpisano, a Powiadomienie o bloku nie może już zawierać `#`. Wbudowany router I2P korzysta teraz z i2pd 3.0. Akcje portfela są wyłączone, gdy uruchomiony węzeł ma wyłączony portfel, także przez dołączony plik konfiguracyjny.',
+      'Przebudowano z użyciem StartOS SDK 5.0.1, który wymaga StartOS 0.4.3 lub nowszego. Bitcoin Knots 29.5.1 pozostaje bez zmian. Węzeł korzysta teraz z własnego routera I2P zamiast zależeć od usługi I2Pd. Pobieranie migawki UTXO oferuje migawki 910 000 i 976 000 przez BitTorrent lub https i przed załadowaniem sprawdza plik z jego znanym SHA-256, a nowa kontrola stanu Walidacja w tle pokazuje, jak daleko zweryfikowano bloki poniżej migawki. Dane migawki nie są już dołączane do kopii zapasowych. Ustawienia mempoola zyskują Odrzucać martwe gałęzie i Odrzucać BPUB.',
     fr_FR:
-      "Reconstruit avec le SDK 5.0 de StartOS, qui nécessite StartOS 0.4.3 ou une version ultérieure. L'arrêt de Bitcoin n'attend plus un contrôle d'état en cours, et ses ports pair et ZMQ ne sont plus redirigés qu'en TCP. Une liste vide en mode Connecter désactive les connexions sortantes automatiques. Les commandes de Notification de bloc qui contiennent `=` ou `;` ou commencent par `[` s’exécutent désormais telles que saisies, et la Notification de bloc ne peut plus contenir `#`. Le routeur I2P intégré utilise désormais i2pd 3.0. Les actions du portefeuille sont désactivées lorsque le nœud en cours d’exécution a son portefeuille désactivé, y compris par un fichier de configuration inclus.",
+      "Reconstruit avec le SDK 5.0.1 de StartOS, qui nécessite StartOS 0.4.3 ou une version ultérieure. Bitcoin Knots 29.5.1 ne change pas. Le nœud utilise désormais son propre routeur I2P au lieu de dépendre du service I2Pd. Télécharger l'instantané UTXO propose les instantanés 910 000 et 976 000 par BitTorrent ou https et vérifie le fichier avec son SHA-256 connu avant de le charger, et une nouvelle vérification d'état, Validation en arrière-plan, indique jusqu'où les blocs sous l'instantané ont été validés. Les données de l'instantané ne sont plus incluses dans les sauvegardes. Les réglages du mempool gagnent Rejeter les branches mortes et Rejeter BPUB.",
   },
   migrations: {
-    up: rewriteConf,
+    up: fromLegacyKnots,
     down: IMPOSSIBLE,
     other: {
-      // Core ↔ #knotsprerdts, keyed by Core major series. Each line wrote bitcoin.conf with FileHelper.ini until the bound below.
-      ['^28.4:38']: fromCore,
-      ['^28 && <28.4:38']: legacyCoreBridge(fromCore),
-      ['^29.4:25']: fromCore,
-      ['^29 && <29.4:25']: legacyCoreBridge(fromCore),
-      ['^30.3:25']: fromCore30,
-      ['^30 && <30.3:25']: legacyCoreBridge(fromCore30),
-      ['^31.1:27']: fromCore31,
-      ['^31 && <31.1:27']: legacyCoreBridge(fromCore31),
-      // Refused: Core 32 data on Knots 29.3 is a cross-major downgrade; the failed update rolls back to Core.
-      ['^32']: {
-        up: async () => {
-          throw new Error(
-            'Bitcoin Knots (pre-RDTS) cannot replace Bitcoin Core 32.x: it runs Knots 29.3, and moving a Core 32 data directory back to 29.3 is a downgrade across major versions. Keep Bitcoin Core, or uninstall it (which deletes the blockchain data) and install Bitcoin Knots (pre-RDTS) fresh.',
-          )
-        },
-      },
-      // #knots through :7 ran Knots 29.3.knots20260210 or earlier; :8 is the first RDTS build.
-      ['<=#knots:29.3:7']: {
-        up: rewriteConf,
+      // The retired "Bitcoin Knots plus BIP-110" flavor ran Knots 29.3 on the
+      // chain this one follows, and wrote bitcoin.conf with FileHelper.ini.
+      ['^#knotsrdts:29.3']: {
+        up: fromLegacyKnots,
       },
     },
   },
 })
-  .satisfies('29.4:15')
-  .satisfies('28.4:28')

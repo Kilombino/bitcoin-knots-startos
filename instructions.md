@@ -1,6 +1,4 @@
-# Bitcoin Knots (pre-RDTS)
-
-> **Bitcoin Knots (pre-RDTS) is deprecated.** It stays on Knots 29.3 and will receive no newer Bitcoin releases. Switch to **Bitcoin Knots SHA256**, its successor, or to **Bitcoin Core**. Either keeps your synced chain.
+# Bitcoin Knots
 
 ## Documentation
 
@@ -13,11 +11,12 @@
 - An embedded **i2pd** sidecar that brings up I2P transport automatically — your node accepts inbound peers over I2P out of the box, with a separate **I2P Daemon Console** interface available when you turn the i2pd web console on.
 - An automatic Tor outbound proxy (your node reaches `.onion` peers without configuration); add a `.onion` to the Peer Interface to advertise yourself and accept inbound Tor connections too.
 - Disk-aware defaults: on disks smaller than 900 GB the package enables pruning and disables `txindex`; on larger disks you get a full archival node. The transition is transparent — pruned nodes route RPC through a small `btc-rpc-proxy` sidecar so port 8332 always serves RPC the same way, and it fetches any block your node has pruned from the peer-to-peer network on demand, so wallets and services see a node that behaves as though nothing were pruned.
-- Shared `bitcoind` package id with Bitcoin Core — you can switch here from Bitcoin Core, or from Bitcoin Knots (Legacy) as carried over from StartOS 0.3.5.1, without re-syncing the chain. Bitcoin Knots (RDTS) follows a different chain and cannot switch here.
+- An update path from earlier Bitcoin Knots packages: if you already run Bitcoin Knots on StartOS, this installs as an ordinary update and keeps your chain, wallets and settings.
+- A fast start: **Download UTXO Snapshot** lets a new node skip most of the initial sync (see below).
 
 ## Getting set up
 
-Bitcoin Knots (pre-RDTS) starts and begins Initial Block Download (IBD) immediately on install.
+Bitcoin Knots starts and begins Initial Block Download (IBD) immediately on install.
 
 1. Start the service. Open the Dashboard and watch the sync progress.
 2. If you want inbound clearnet peers, add a public IP or hostname on the **Peer Interface**. If you want inbound Tor peers, add a `.onion` there.
@@ -41,8 +40,6 @@ Four configuration actions cover the full set of editable `bitcoin.conf` values,
 - **Other Settings** — ZMQ, txindex, block templates, the block weight reserved for a mining service's coinbase, coinstats index, block filters (BIP158/157), pruning, dbcache, wallet master switches, NAT-PMP, max upload target, and more.
 
 Turning on txindex, the coinstats index, or block filters after the chain is already synced starts a rebuild from the first block. The **Index Sync** health check on the Dashboard tracks it, and anything relying on that index — transaction lookups, filter-based wallet scans — stays incomplete until it finishes, even though the node itself reports fully synced.
-
-Switching to an older Bitcoin Core release is refused if that release cannot preserve a setting, such as a Block Notify command containing `=` or `;`. Change the setting named in the error or switch to a newer release.
 
 ### Preserving a peer .onion address after an update
 
@@ -76,13 +73,27 @@ Every action above acts on the currently selected wallet, so if you run more tha
 - **Delete Peer List** — wipe `peers.dat` if peer discovery is misbehaving.
 - **Delete Transaction Index** / **Delete Coinstats Index** — clear a corrupted index so it can be rebuilt.
 
+### Fast start with a UTXO snapshot
+
+A new node normally downloads and checks every block since 2009 before it is usable, which takes days on modest hardware. **Download UTXO Snapshot (assumeutxo)** shortens that:
+
+1. Start the service right after installing it, and run **Download UTXO Snapshot** while the node is still syncing. The action is hidden once the node is fully synced.
+2. Choose the **Snapshot**: block 910,000 (default) or block 976,000. The later one leaves fewer blocks to sync afterwards.
+3. Choose the **Source**: **BitTorrent** (default, nothing else to enter) or an **https URL** that serves exactly that snapshot file, for example one you host yourself on your LAN.
+4. Submit. The action returns at once and the work continues in the background; the service log shows each step. You need about 20 GB of free space for it.
+
+Before loading, the file is checked against its known SHA-256, and Bitcoin Knots then checks its contents against the hash built into the release, so a wrong or tampered file is never used. After loading, **Blockchain Sync** follows the node to the tip and the node becomes usable. The blocks below the snapshot are still downloaded and checked in the background; the **Background Validation** health check shows how far along that is, and **Sync Complete** is only announced when it finishes.
+
+If a download fails, an important task appears with the reason; running the action again resumes the download.
+
 ### Advanced
 
-- **Download UTXO Snapshot (assumeutxo)** — pull a UTXO snapshot to short-cut IBD; the action hides itself once the node is fully synced. The URL must be a direct link to a `.dat` snapshot file, which can be one you serve from your own machine over the LAN.
 - **Runtime Information** — current connection count, block height, sync progress, softfork state, and other runtime details at a glance.
 
 ## Limitations
 
+- **No switch to or from Bitcoin Core or other Bitcoin flavors.** They follow a different chain past block 961,640; to change, uninstall one (which deletes its blockchain data) and install the other.
+- **Updating to this version cannot be undone.** Back up your server before updating from an earlier Bitcoin Knots package.
 - **Wallet actions cover hot-wallet basics only.** Anything beyond the listed actions (coin control, PSBTs, multisig, hardware-wallet flows) needs an external wallet talking to the RPC interface.
 - **Advanced i2pd tuning is not exposed.** Bandwidth class, transit share, floodfill, console, and tunnel limits are baked into the bundled `i2pd.conf`. To change them, edit `i2pd.conf` on the `i2pd` volume directly.
 - **The service log filters the I2P router's routine chatter.** Lines the router still prints carry an `[i2pd]` prefix; Bitcoin's own lines are unprefixed. Real router problems still appear — only known-routine network noise is dropped.

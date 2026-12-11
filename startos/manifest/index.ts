@@ -3,11 +3,10 @@ import { long, short } from './i18n'
 
 export const manifest = setupManifest({
   id: 'bitcoind',
-  title: 'Bitcoin Knots (pre-RDTS)',
+  title: 'Bitcoin Knots',
   license: 'MIT',
   donationUrl: null,
-  packageRepo:
-    'https://github.com/Start9-Community/bitcoin-knots-prerdts-startos',
+  packageRepo: 'https://github.com/Kilombino/bitcoin-knots-startos',
   upstreamRepo: 'https://github.com/bitcoinknots/bitcoin',
   marketingUrl: 'https://bitcoinknots.org/',
   description: { short, long },
@@ -17,7 +16,7 @@ export const manifest = setupManifest({
       source: {
         dockerBuild: {
           buildArgs: {
-            VERSION: '29.3.knots20260507',
+            VERSION: '29.5.1.knots20260508',
             PATH_VERSION: '29.x',
           },
         },

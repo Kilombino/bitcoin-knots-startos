@@ -48,6 +48,10 @@ export const rpcallowipPruned = '127.0.0.1/32'
 export const rootDir = '/root/.bitcoin'
 export const rpccookiefile = '.cookie'
 
+export const snapshotDownloadMount = 'tmp'
+/** Backups omit this scratch subtree, not its siblings. */
+export const snapshotDownloadDir = `${snapshotDownloadMount}/snap`
+
 /** The volume dependents mount read-only for RPC, holding copies bitcoind never touches — mount the volume, never a file in it, which each start replaces. */
 export const rpcVolumeId = 'public'
 export const rpcCookieName = '.cookie'
@@ -128,6 +132,15 @@ export type ChainTip = {
     | 'valid-headers'
     | 'valid-fork'
     | 'unknown'
+}
+
+export type GetChainstates = {
+  headers: number
+  chainstates: {
+    blocks: number
+    snapshot_blockhash?: string
+    validated: boolean
+  }[]
 }
 
 export function rpcArgs(opts: { prune: boolean; wallet?: string }): string[] {
