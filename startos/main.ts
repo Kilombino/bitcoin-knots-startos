@@ -457,13 +457,34 @@ export const main = sdk.setupMain(async ({ effects }) => {
           if ('health' in baseRes) return baseRes.health
 
           const background = chainstates.find((c) => !c.snapshot_blockhash)
+          // By transactions, not height: early blocks are nearly empty, so
+          // a third of the height is a few percent of the work. Both counts
+          // are known: the base's from the snapshot's chain data, the
+          // background tip's because it is validated. Height is the fallback.
+          let fraction = (background?.blocks ?? 0) / baseRes.value.height
+          if (background) {
+            const [bgTx, baseTx] = await Promise.all(
+              [background.bestblockhash, snapshot.snapshot_blockhash].map(
+                (hash) =>
+                  probe<{ txcount: number }>(
+                    signal,
+                    'getchaintxstats',
+                    '1',
+                    hash,
+                  ),
+              ),
+            )
+            if (
+              'value' in bgTx &&
+              'value' in baseTx &&
+              baseTx.value.txcount > 0
+            )
+              fraction = bgTx.value.txcount / baseTx.value.txcount
+          }
           return {
             result: 'loading' as const,
             message: i18n('Validating historical blocks: ${percentage}%', {
-              percentage: (
-                ((background?.blocks ?? 0) / baseRes.value.height) *
-                100
-              ).toFixed(2),
+              percentage: (Math.min(fraction, 1) * 100).toFixed(2),
             }),
           }
         },

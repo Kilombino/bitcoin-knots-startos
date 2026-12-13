@@ -1,6 +1,13 @@
 import { bitcoinConfFile, fullConfigSpec } from '../../fileModels/bitcoin.conf'
 import { sdk } from '../../sdk'
+import { prefillFor } from './prefill'
 import { i18n } from '../../i18n'
+
+const rpcSpec = fullConfigSpec.filter({
+  rpcservertimeout: true,
+  rpcthreads: true,
+  rpcworkqueue: true,
+})
 
 export const rpcConfig = sdk.Action.withInput(
   // id
@@ -17,14 +24,10 @@ export const rpcConfig = sdk.Action.withInput(
   }),
 
   // form input specification
-  fullConfigSpec.filter({
-    rpcservertimeout: true,
-    rpcthreads: true,
-    rpcworkqueue: true,
-  }),
+  rpcSpec,
 
   // optionally pre-fill the input form
-  async ({ effects }) => bitcoinConfFile.read().once(),
+  prefillFor(rpcSpec),
 
   // the execution function
   ({ effects, input }) => bitcoinConfFile.merge(effects, input),

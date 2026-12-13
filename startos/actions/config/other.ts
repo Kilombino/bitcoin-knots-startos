@@ -1,7 +1,27 @@
 import { sdk } from '../../sdk'
+import { prefillFor } from './prefill'
 import { bitcoinConfFile, fullConfigSpec } from '../../fileModels/bitcoin.conf'
 import { storeJson } from '../../fileModels/store.json'
 import { i18n } from '../../i18n'
+
+const otherSpec = fullConfigSpec.filter({
+  softwareexpiry: true,
+  zmqEnabled: true,
+  txindex: true,
+  blocknotify: true,
+  blockreservedweight: true,
+  templateconstruction: true,
+  blockreconstruction: true,
+  coinstatsindex: true,
+  wallet: true,
+  prune: true,
+  dbcache: true,
+  dbbatchsize: true,
+  blockfilters: true,
+  peerbloomfilters: true,
+  natpmp: true,
+  maxuploadtarget: true,
+})
 
 export const otherConfig = sdk.Action.withInput(
   // id
@@ -18,27 +38,10 @@ export const otherConfig = sdk.Action.withInput(
   }),
 
   // form input specification
-  fullConfigSpec.filter({
-    softwareexpiry: true,
-    zmqEnabled: true,
-    txindex: true,
-    blocknotify: true,
-    blockreservedweight: true,
-    templateconstruction: true,
-    blockreconstruction: true,
-    coinstatsindex: true,
-    wallet: true,
-    prune: true,
-    dbcache: true,
-    dbbatchsize: true,
-    blockfilters: true,
-    peerbloomfilters: true,
-    natpmp: true,
-    maxuploadtarget: true,
-  }),
+  otherSpec,
 
   // optionally pre-fill the input form
-  async ({ effects }) => bitcoinConfFile.read().once(),
+  prefillFor(otherSpec),
 
   // the execution function
   async ({ effects, input }) => {

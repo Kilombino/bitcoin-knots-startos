@@ -138,6 +138,7 @@ export type GetChainstates = {
   headers: number
   chainstates: {
     blocks: number
+    bestblockhash: string
     snapshot_blockhash?: string
     validated: boolean
   }[]
