@@ -438,10 +438,15 @@ export const main = sdk.setupMain(async ({ effects }) => {
           const snapshot = chainstates.find(
             (c) => c.snapshot_blockhash && !c.validated,
           )
+          // No snapshot chainstate at all: the node never loaded one (or it
+          // was validated and merged away), so there is nothing in the
+          // background to report — say so rather than claim a full chain.
           if (!snapshot?.snapshot_blockhash)
             return {
               result: 'success' as const,
-              message: i18n('Every block is validated'),
+              message: store.snapshotInUse
+                ? i18n('The UTXO snapshot is fully validated')
+                : i18n('No UTXO snapshot in use'),
             }
 
           const baseRes = await probe<{ height: number }>(

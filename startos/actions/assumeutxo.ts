@@ -176,6 +176,7 @@ export const assumeutxo = sdk.Action.withInput(
       // A partial download is kept for the next attempt to resume, unless it
       // turned out to be the wrong file.
       let discardDownload = false
+      let progressTimer: ReturnType<typeof setInterval> | undefined
 
       try {
         const conf = (await bitcoinConfFile.read().once())!
@@ -205,6 +206,18 @@ export const assumeutxo = sdk.Action.withInput(
         console.log(
           `assumeutxo: downloading ${fileName} (${snapshot.size} bytes) over ${input.source.selection}`,
         )
+        // Neither aria2 nor curl prints progress here, so log it once a
+        // minute. Allocated blocks, not the size: a torrent writes pieces out
+        // of order into a sparse file.
+        progressTimer = setInterval(() => {
+          fs.stat(hostFile)
+            .then((s) =>
+              console.log(
+                `assumeutxo: downloaded ${(Math.min(s.blocks * 512, snapshot.size) / 1024 ** 3).toFixed(2)} of ${(snapshot.size / 1024 ** 3).toFixed(2)} GiB (${((Math.min(s.blocks * 512, snapshot.size) / snapshot.size) * 100).toFixed(1)}%)`,
+              ),
+            )
+            .catch(() => {})
+        }, 60_000)
         if (input.source.selection === 'torrent') {
           // aria2 checks every piece against the torrent's own hashes and
           // resumes from its control file. Seeding is off: the action exits
@@ -274,6 +287,7 @@ export const assumeutxo = sdk.Action.withInput(
           }
         }
 
+        clearInterval(progressTimer)
         const size = (await fs.stat(hostFile)).size
         if (size !== snapshot.size) {
           discardDownload = true
@@ -334,6 +348,7 @@ export const assumeutxo = sdk.Action.withInput(
           ),
         })
       } finally {
+        clearInterval(progressTimer)
         if (discardDownload)
           await fs
             .rm(downloadDir, { recursive: true, force: true })

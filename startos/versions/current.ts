@@ -1,18 +1,18 @@
 import { VersionInfo } from '@start9labs/start-sdk'
 
 export const current = VersionInfo.of({
-  version: '#knots:29.5.1:11',
+  version: '#knots:29.5.1:12',
   releaseNotes: {
     en_US:
-      'The RPC proxy is now the paulscode build of btc-rpc-proxy 0.8.5, which checks block hashes the same way as Bitcoin Knots, so a pruned node can fetch and verify the blocks it no longer stores. Bitcoin Knots 29.5.1 is unchanged.',
+      'Download UTXO Snapshot now logs its progress once a minute. Background Validation no longer reports every block as validated on a node that never loaded a snapshot: it says no snapshot is in use. Bitcoin Knots 29.5.1 is unchanged.',
     es_ES:
-      'El proxy RPC es ahora la compilación de paulscode de btc-rpc-proxy 0.8.5, que comprueba el hash de los bloques igual que Bitcoin Knots, para que un nodo podado pueda pedir y verificar los bloques que ya no guarda. Bitcoin Knots 29.5.1 no cambia.',
+      'Descargar instantánea UTXO muestra ahora su progreso en el registro cada minuto. Validación en segundo plano ya no dice que todos los bloques están validados en un nodo que nunca cargó una instantánea: indica que no se usa ninguna. Bitcoin Knots 29.5.1 no cambia.',
     de_DE:
-      'Der RPC-Proxy ist jetzt der paulscode-Build von btc-rpc-proxy 0.8.5, der Block-Hashes genauso prüft wie Bitcoin Knots, sodass ein geprunter Knoten Blöcke, die er nicht mehr speichert, abrufen und verifizieren kann. Bitcoin Knots 29.5.1 bleibt unverändert.',
+      'UTXO-Snapshot herunterladen protokolliert jetzt einmal pro Minute den Fortschritt. Hintergrundvalidierung meldet auf einem Knoten, der nie einen Snapshot geladen hat, nicht mehr alle Blöcke als validiert, sondern dass kein Snapshot verwendet wird. Bitcoin Knots 29.5.1 bleibt unverändert.',
     pl_PL:
-      'Proxy RPC to teraz kompilacja paulscode btc-rpc-proxy 0.8.5, która sprawdza hashe bloków tak samo jak Bitcoin Knots, dzięki czemu przycięty węzeł może pobierać i weryfikować bloki, których już nie przechowuje. Bitcoin Knots 29.5.1 pozostaje bez zmian.',
+      'Pobieranie migawki UTXO zapisuje teraz postęp w logu co minutę. Walidacja w tle nie twierdzi już, że wszystkie bloki są zweryfikowane na węźle, który nigdy nie załadował migawki: informuje, że żadna migawka nie jest używana. Bitcoin Knots 29.5.1 pozostaje bez zmian.',
     fr_FR:
-      "Le proxy RPC est désormais la compilation paulscode de btc-rpc-proxy 0.8.5, qui vérifie les hachages de blocs comme Bitcoin Knots : un nœud élagué peut récupérer et vérifier les blocs qu'il ne conserve plus. Bitcoin Knots 29.5.1 ne change pas.",
+      "Télécharger l'instantané UTXO indique désormais sa progression dans le journal chaque minute. Validation en arrière-plan n'affirme plus que tous les blocs sont validés sur un nœud qui n'a jamais chargé d'instantané : elle indique qu'aucun instantané n'est utilisé. Bitcoin Knots 29.5.1 ne change pas.",
   },
   migrations: {
     up: async () => {},
