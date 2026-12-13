@@ -63,7 +63,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     name: i18n('Peer'),
     id: peerInterfaceId,
     description: i18n(
-      'Listens for incoming connections from peers on the bitcoin network',
+      'Listens for incoming connections from peers on the Bitcoin network',
     ),
     type: 'p2p',
     masked: false,

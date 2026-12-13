@@ -27,7 +27,7 @@ const dict = {
   RPC: 100,
   'Listens for JSON-RPC commands': 101,
   Peer: 102,
-  'Listens for incoming connections from peers on the bitcoin network': 103,
+  'Listens for incoming connections from peers on the Bitcoin network': 103,
   'I2P Daemon Console': 105,
   'Interface to access the embedded I2P daemon console': 106,
 
@@ -453,6 +453,7 @@ const dict = {
   'The UTXO snapshot is fully validated': 3308,
   'No UTXO snapshot in use': 3323,
   'Validating historical blocks: ${percentage}%': 3309,
+  'Validating historical blocks: ${percentage}% (paused until the node reaches the tip)': 3324,
   Snapshot: 3310,
   'The block height of the UTXO snapshot to load. Both are compiled into this Bitcoin Knots release. 976,000 leaves fewer blocks to download after loading.': 3311,
   'Block 910,000': 3312,

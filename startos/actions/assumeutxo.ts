@@ -145,7 +145,22 @@ export const assumeutxo = sdk.Action.withInput(
 
   assumeutxoInputSpec,
 
-  async ({ effects }) => {},
+  // A retry after a failed attempt opens with the same snapshot and source.
+  async ({ effects }) => {
+    const last =
+      (await storeJson.read((s) => s.lastSnapshotInput).once()) ?? null
+    if (!last || !(last.snapshot in snapshots)) return {}
+    return {
+      snapshot: last.snapshot as SnapshotId,
+      source:
+        last.source.selection === 'https'
+          ? {
+              selection: 'https' as const,
+              value: { url: last.source.url ?? '' },
+            }
+          : { selection: 'torrent' as const, value: {} },
+    }
+  },
 
   // execution function
   async ({ effects, input }) => {
@@ -153,6 +168,18 @@ export const assumeutxo = sdk.Action.withInput(
       throw new Error('already in progress')
 
     const snapshot = snapshots[input.snapshot as SnapshotId]
+    await storeJson.merge(effects, {
+      lastSnapshotInput: {
+        snapshot: input.snapshot,
+        source: {
+          selection: input.source.selection,
+          url:
+            input.source.selection === 'https'
+              ? input.source.value.url.trim()
+              : null,
+        },
+      },
+    })
     const fileName = `utxo-${snapshot.height}.dat`
     const containerFile = `/${snapshotDownloadDir}/${fileName}`
 

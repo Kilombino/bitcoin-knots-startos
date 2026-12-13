@@ -481,11 +481,22 @@ export const main = sdk.setupMain(async ({ effects }) => {
             )
               fraction = bgTx.value.txcount / baseTx.value.txcount
           }
+          const pct = (Math.min(fraction, 1) * 100).toFixed(2)
+          // Knots validates the blocks beneath the snapshot only once the
+          // snapshot chainstate has caught up with the headers; until then the
+          // percentage stands still and looks stuck.
+          const tip = chainstates.find((c) => c.snapshot_blockhash)
           return {
             result: 'loading' as const,
-            message: i18n('Validating historical blocks: ${percentage}%', {
-              percentage: (Math.min(fraction, 1) * 100).toFixed(2),
-            }),
+            message:
+              tip && res.value.headers - tip.blocks > 6
+                ? i18n(
+                    'Validating historical blocks: ${percentage}% (paused until the node reaches the tip)',
+                    { percentage: pct },
+                  )
+                : i18n('Validating historical blocks: ${percentage}%', {
+                    percentage: pct,
+                  }),
           }
         },
       },

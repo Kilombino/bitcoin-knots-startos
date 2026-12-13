@@ -12,6 +12,18 @@ export const shape = z.looseObject({
   reattachPeerOnions: z.boolean().catch(false),
   /** Whether the running node answers wallet RPCs. Null until probed this start. */
   walletRpcAvailable: z.boolean().nullable().catch(null),
+  /** The last Download UTXO Snapshot input, so a retry after a failure
+   *  opens with the same snapshot and source (URL included). */
+  lastSnapshotInput: z
+    .object({
+      snapshot: z.string(),
+      source: z.object({
+        selection: z.enum(['torrent', 'https']),
+        url: z.string().nullable(),
+      }),
+    })
+    .nullable()
+    .catch(null),
 })
 
 export const storeJson = FileHelper.json(

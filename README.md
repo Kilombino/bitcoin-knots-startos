@@ -158,7 +158,7 @@ Two interfaces always, and a third when the I2P web console is on. Two more host
 | ------------------ | ------------- | ---- | ---------------------- | ----------------------------------------------- |
 | RPC                | `rpc`         | api  | 8332                   | always                                          |
 | Peer               | `peer`        | p2p  | 8333 (container 58333) | always                                          |
-| I2P Daemon Console | `i2p-console` | ui   | 7070                   | when `i2psam` is set and the i2pd console is on |
+| I2P Daemon Console | `i2p-console` | ui   | 7070                   | only if the i2pd web console is turned on in i2pd.conf by hand (off; no action for it) |
 
 **Legacy peer onions:** every init retires the old container-port 8333 binding on `peer` if it is still there, then asks Tor, through `tor-startos`'s `setupOnionReattachment`, to attach that host's retained addresses to container port 58333. It is an init step rather than a migration because an install whose data version is a range, which a flavor switch leaves behind, never runs a migration's `up()`. Their public onion port remains 8333. The request waits for Tor `0.4.9.13:1` or later and for the peer binding to be enabled. It never automatically moves an address from another host.
 
