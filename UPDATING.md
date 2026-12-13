@@ -12,7 +12,7 @@ The pin is the `VERSION` build arg in `images.bitcoind.source.dockerBuild.buildA
 
 ## btc-rpc-proxy
 
-`images.proxy.source.dockerTag`, a Start9-built image: `ghcr.io/start9labs/btc-rpc-proxy:v<version>`.
+`images.proxy.source.dockerTag`, paulscode's build of Start9's btc-rpc-proxy (github.com/paulscode/btc-rpc-proxy), pinned by digest: `paulscode/btc-rpc-proxy:v<version>-blake2b.<n>@sha256:…`. Its block checks hash headers as Bitcoin Knots does; Start9's own image (`ghcr.io/start9labs/btc-rpc-proxy`) does not, so a pruned node behind it could not serve blocks it has pruned. Take a new release only once paulscode publishes the matching tag.
 
 ## Python
 
