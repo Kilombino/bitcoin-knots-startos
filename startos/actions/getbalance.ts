@@ -1,4 +1,3 @@
-import { bitcoinConfFile } from '../fileModels/bitcoin.conf'
 import { sdk } from '../sdk'
 import {
   ensureWalletLoaded,
@@ -30,7 +29,6 @@ export const getbalance = sdk.Action.withoutInput(
   async ({ effects }) => {
     const mountpoint = '/scripts'
 
-    const conf = (await bitcoinConfFile.read().const(effects))!
     const wallet = await getSelectedWallet()
 
     const res = await sdk.SubContainer.withTemp(
@@ -46,11 +44,11 @@ export const getbalance = sdk.Action.withoutInput(
         .mountAssets({ subpath: null, mountpoint }),
       'getbalance',
       async (subc) => {
-        await ensureWalletLoaded(subc, { prune: !!conf.prune, wallet })
+        await ensureWalletLoaded(subc, { wallet })
 
         const balancesRes = await subc.execFail([
           'bitcoin-cli',
-          ...rpcArgs({ prune: !!conf.prune, wallet }),
+          ...rpcArgs({ wallet }),
           'getbalances',
         ])
         return JSON.parse(balancesRes.stdout as string).mine as {

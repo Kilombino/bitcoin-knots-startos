@@ -12,7 +12,9 @@ import {
   peerPortLocal,
   rpcHostId,
   rpcInterfaceId,
+  rpcLocalHostId,
   rpcPort,
+  rpcPortLocal,
   zmqHostId,
   zmqPortBlock,
   zmqPortTransaction,
@@ -49,6 +51,18 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
   const rpcReceipt = await rpcMultiOrigin.export([rpc])
 
   const receipts = [rpcReceipt]
+
+  // bitcoind's own listener, REST included, for services on the bridge. The
+  // `rpc` binding above lands on the proxy, which refuses REST; this one has
+  // no exported interface, so the unauthenticated REST surface stays on
+  // lo/lxcbr0 and never reaches the LAN or Tor.
+  await sdk.MultiHost.of(effects, rpcLocalHostId).bindPort(rpcPortLocal, {
+    protocol: null,
+    transport: 'tcp',
+    preferredExternalPort: rpcPortLocal,
+    addSsl: null,
+    secure: { ssl: false },
+  })
 
   // Peer
   const peerMulti = sdk.MultiHost.of(effects, peerHostId)
@@ -90,7 +104,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     secure: { ssl: false },
   })
 
-  // ZMQ (conditional). Bridge-only, like `peer-local`: the
+  // ZMQ (conditional). Bridge-only, like `rpc-local` and `peer-local`: the
   // topics are unauthenticated and carry the node's own transactions, so no
   // interface is exported and the ports never reach the LAN. Dependents
   // resolve each port with getBridgeAddress by host id and internal port.

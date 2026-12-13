@@ -1,5 +1,4 @@
 import { sdk } from '../sdk'
-import { bitcoinConfFile } from '../fileModels/bitcoin.conf'
 import {
   bitcoinCliArgs,
   bitcoinMounts,
@@ -66,12 +65,12 @@ const assumeutxoInputSpec = InputSpec.of({
   snapshot: Value.select({
     name: i18n('Snapshot'),
     description: i18n(
-      'The block height of the UTXO snapshot to load. Both are compiled into this Bitcoin Knots release. 976,000 leaves fewer blocks to download after loading.',
+      'The block height of the UTXO snapshot to load. Both are compiled into this Bitcoin Knots release. 976,000 is recommended: it leaves some 66,000 fewer blocks to download and verify after loading, so the node reaches the tip in hours rather than days.',
     ),
-    default: '910000',
+    default: '976000',
     values: {
-      '910000': i18n('Block 910,000'),
       '976000': i18n('Block 976,000'),
+      '910000': i18n('Block 910,000'),
     },
   }),
   source: Value.union({
@@ -95,7 +94,7 @@ const assumeutxoInputSpec = InputSpec.of({
             ),
             required: true,
             default: null,
-            placeholder: 'https://example.com/utxo-910000.dat',
+            placeholder: 'https://example.com/utxo-976000.dat',
             inputmode: 'url',
             patterns: [
               {
@@ -206,7 +205,6 @@ export const assumeutxo = sdk.Action.withInput(
       let progressTimer: ReturnType<typeof setInterval> | undefined
 
       try {
-        const conf = (await bitcoinConfFile.read().once())!
         await fs.mkdir(downloadDir, { recursive: true })
         // Only this snapshot's file (and aria2's control file) may stay.
         for (const entry of await fs.readdir(downloadDir))
@@ -338,7 +336,7 @@ export const assumeutxo = sdk.Action.withInput(
         const headersDeadline = Date.now() + 6 * 60 * 60 * 1000
         while (true) {
           const res = await subc.exec([
-            ...bitcoinCliArgs({ prune: !!conf.prune }),
+            ...bitcoinCliArgs(),
             'getblockheader',
             snapshot.blockhash,
           ])
@@ -353,7 +351,7 @@ export const assumeutxo = sdk.Action.withInput(
         console.log(`assumeutxo: loading ${fileName}`)
         await subc.execFail(
           [
-            ...bitcoinCliArgs({ prune: !!conf.prune }),
+            ...bitcoinCliArgs(),
             '-rpcclienttimeout=0',
             'loadtxoutset',
             `${rootDir}${containerFile}`,

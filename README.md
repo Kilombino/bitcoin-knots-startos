@@ -9,7 +9,7 @@
 > upstream documentation is accurate and fully applicable — see the
 > Documentation section of `instructions.md` for links.
 
-[Bitcoin Knots](https://github.com/bitcoinknots/bitcoin) is a derivative of Bitcoin Core with a larger set of policy controls and a built-in wallet surface. This package runs the official Bitcoin Knots release and follows the chain that release enforces, including the proof-of-work change at block 961,640, so it does not share blocks with Bitcoin Core past that height. Like the other bitcoind flavors it runs with an embedded I2P router beside it and, when pruned, a block-fetching RPC proxy in front.
+[Bitcoin Knots](https://github.com/bitcoinknots/bitcoin) is a derivative of Bitcoin Core with a larger set of policy controls and a built-in wallet surface. This package runs the official Bitcoin Knots release and follows the chain that release enforces, including the proof-of-work change at block 961,640, so it does not share blocks with Bitcoin Core past that height. Like the other bitcoind flavors it runs with an embedded I2P router beside it and an RPC proxy in front of it that, when the node is pruned, fetches missing blocks from the p2p network.
 
 - **Upstream repo:** <https://github.com/bitcoinknots/bitcoin>
 - **Wrapper repo:** <https://github.com/Kilombino/bitcoin-knots-startos>
@@ -47,12 +47,12 @@ The node binary does not come from a registry. The repo's own `Dockerfile` downl
 
 Verification is a signer quorum rather than a single trusted key: `SHA256SUMS.asc` must carry good signatures from a quorum of **distinct** signers holding keys committed under `assets/release-keys/`, counted by primary fingerprint so that one signer's subkeys cannot vote twice, and the keyring is asserted equal to the pinned set so a stray key cannot join the count. Only then is the tarball checked against `SHA256SUMS`. The pinned signers are seven Guix builders whose keys are published in [bitcoinknots/guix.sigs](https://github.com/bitcoinknots/guix.sigs/tree/knots/builder-keys) (luke-jr, mhr6091, chrisguida, bitmoda, bitcoinmechanic, kwsantiago, leo-haf), and three of them must have signed; five did for the pinned release. The runtime image adds `curl` and `aria2` (the snapshot download shells out to them, over https and BitTorrent), `jq`, `yq`, and `e2fsprogs`.
 
-| Subcontainer   | Image                   | Lifetime                 | Purpose                                                                                                                                                                                                                                    |
-| -------------- | ----------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `bitcoind-sub` | built locally           | the running service      | The `bitcoind` daemon — this is the one to `attach` to                                                                                                                                                                                     |
-| `i2pd-sub`     | `purplei2p/i2pd`        | while I2P is enabled     | Embedded I2P router: SAM bridge, SOCKS proxy, I2PControl                                                                                                                                                                                   |
-| `proxy-sub`    | `btc-rpc-proxy`         | while the node is pruned | Serves RPC on 8332 and fetches pruned blocks over p2p                                                                                                                                                                                      |
-| _temporaries_  | built locally, `python` | seconds to hours         | One per action that shells out — `assumeutxo`, `delete-peers`, `delete-txindex`, `delete-coinstats`, `getnetworkinfo`, `getblockchaininfo`, every Wallet-group action, and `rpc-auth-generator` (the `python` image, running `rpcauth.py`) |
+| Subcontainer   | Image                   | Lifetime             | Purpose                                                                                                                                                                                                                                    |
+| -------------- | ----------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bitcoind-sub` | built locally           | the running service  | The `bitcoind` daemon — this is the one to `attach` to                                                                                                                                                                                     |
+| `i2pd-sub`     | `purplei2p/i2pd`        | while I2P is enabled | Embedded I2P router: SAM bridge, SOCKS proxy, I2PControl                                                                                                                                                                                   |
+| `proxy-sub`    | `btc-rpc-proxy`         | always               | Serves JSON-RPC on 8332; fetches pruned blocks over p2p                                                                                                                                                                                    |
+| _temporaries_  | built locally, `python` | seconds to hours     | One per action that shells out — `assumeutxo`, `delete-peers`, `delete-txindex`, `delete-coinstats`, `getnetworkinfo`, `getblockchaininfo`, every Wallet-group action, and `rpc-auth-generator` (the `python` image, running `rpcauth.py`) |
 
 Three oneshots bracket the daemons. `nocow` sets the btrfs no-COW attribute across the data directory and must finish before `bitcoind` starts. `synced-true` runs after it, and is described under [Installation and First-Run Flow](#installation-and-first-run-flow). `publish-rpc` also runs each time `bitcoind` becomes ready, copying the cookie and the `prune` setting to the `public` volume for dependents.
 
@@ -86,7 +86,7 @@ Three models, and ownership is decided per key rather than per file: some keys a
 
 ### bitcoin.conf
 
-**Enforced** — rewritten to a fixed value whenever the package writes the file: `rpcbind`, `rpcallowip`, `rpccookiefile`, `listen`, `discover`, `whitebind`, and `deprecatedrpc`. The first two are derived from whether the node is pruned; the rest are constants. `discover=0` keeps bitcoind from announcing the IP its peers see it at, which it would pair with the container port 58333 rather than the host's 8333; the node advertises a clearnet address only through `externalip`, which carries the published port. `rpcuser` and `rpcpassword` are modelled as "must be absent", so a value on disk is discarded on the next write rather than honoured. Unlike Bitcoin Core, `mempoolfullrbf` **is** configurable here.
+**Enforced** — rewritten to a fixed value whenever the package writes the file, all constants: `rpcbind`, `rpcallowip`, `rpccookiefile`, `rest`, `listen`, `discover`, `whitebind`, and `deprecatedrpc`. `rest` stays on for dependents on the `rpc-local` binding (see [Network Access and Interfaces](#network-access-and-interfaces)). `discover=0` keeps bitcoind from announcing the IP its peers see it at, which it would pair with the container port 58333 rather than the host's 8333; the node advertises a clearnet address only through `externalip`, which carries the published port. `rpcuser` and `rpcpassword` are modelled as "must be absent", so a value on disk is discarded on the next write rather than honoured. Unlike Bitcoin Core, `mempoolfullrbf` **is** configurable here.
 
 **Knots exposes far more policy than Core does**, and this package models all of it: parasite and token rejection, dead-branch and BPUB data counting, bare pubkey, anchor and datacarrier permissions, script and legacy-sigop limits, datacarrier cost, ancestor and descendant limits, dust relay fee, ephemeral and unknown-witness handling, mempool replacement and TRUC policy, coin-age and maturity relay floors, and block template sizing. Each is a plain configurable key with Knots' own default when unset.
 
@@ -152,19 +152,21 @@ Tor's SOCKS address is resolved over the service bridge with a fallback port, so
 
 ## Network Access and Interfaces
 
-Two interfaces always, and a third when the I2P web console is on. Two more hosts bind ports with no interface attached: `peer-local`, and, when ZeroMQ is enabled, `zmq`.
+Two interfaces always, and a third when the I2P web console is on. Three more hosts bind ports with no interface attached: `rpc-local`, `peer-local`, and, when ZeroMQ is enabled, `zmq`.
 
-| Interface          | Id            | Type | Port                   | Present                                         |
-| ------------------ | ------------- | ---- | ---------------------- | ----------------------------------------------- |
-| RPC                | `rpc`         | api  | 8332                   | always                                          |
-| Peer               | `peer`        | p2p  | 8333 (container 58333) | always                                          |
+| Interface          | Id            | Type | Port                   | Present                                                                                |
+| ------------------ | ------------- | ---- | ---------------------- | -------------------------------------------------------------------------------------- |
+| RPC                | `rpc`         | api  | 8332                   | always                                                                                 |
+| Peer               | `peer`        | p2p  | 8333 (container 58333) | always                                                                                 |
 | I2P Daemon Console | `i2p-console` | ui   | 7070                   | only if the i2pd web console is turned on in i2pd.conf by hand (off; no action for it) |
 
 **Legacy peer onions:** every init retires the old container-port 8333 binding on `peer` if it is still there, then asks Tor, through `tor-startos`'s `setupOnionReattachment`, to attach that host's retained addresses to container port 58333. It is an init step rather than a migration because an install whose data version is a range, which a flavor switch leaves behind, never runs a migration's `up()`. Their public onion port remains 8333. The request waits for Tor `0.4.9.13:1` or later and for the peer binding to be enabled. It never automatically moves an address from another host.
 
 **`zmq` is bridge-only.** When ZeroMQ is enabled, bitcoind publishes `rawblock` and `hashblock` on container port 28332 and `rawtx`, `hashtx`, and `sequence` on 28333. ZeroMQ has no authentication, and those topics include the node's own transactions as it broadcasts them, so the `zmq` host binds both ports with no exported interface, which keeps them on loopback and the LXC bridge — never the LAN, never the internet. A dependent resolves each port on its own with `sdk.host.getBridgeAddress({ hostId: zmqHostId, internalPort: zmqPortBlock })` (or `zmqPortTransaction`); no `ssl` option, as for `peer-local`. An app running off the server cannot subscribe.
 
-**Port 8332 does not always belong to bitcoind.** Unpruned, bitcoind binds `0.0.0.0:8332` directly. Pruned, it binds `127.0.0.1:58332` and `btc-rpc-proxy` takes 8332 and forwards to it, additionally fetching blocks the node has pruned from the p2p network on demand and verifying them against their hash, merkle root, and witness commitment, and that no transaction repeats, before answering. The switch is automatic, and the interface, port, and credentials are identical either way.
+**Port 8332 belongs to `btc-rpc-proxy`, not bitcoind.** bitcoind binds `0.0.0.0:58332` with REST enabled; the proxy takes 8332, forwards JSON-RPC to it, and answers everything else — REST included — 404. On a pruned node it additionally fetches blocks the node has pruned from the p2p network on demand and verifies them against their hash, merkle root, and witness commitment, and that no transaction repeats, before answering. The interface, port, and credentials are identical pruned or not.
+
+**`rpc-local` is bitcoind's own port, bridge-only.** The REST interface is unauthenticated and cannot be enabled per binding, so it must never sit on the exported `rpc` host, which the user may publish on the LAN, Tor, or a clearnet domain. The `rpc-local` host publishes 58332 with no exported interface, which keeps it on loopback and the LXC bridge, and a dependent that reads over REST (electrs) resolves it with `sdk.host.getBridgeAddress({ hostId: rpcLocalHostId, internalPort: rpcPortLocal })` — no `ssl` option, as for `peer-local` — and authenticates JSON-RPC there with the cookie from the `public` volume. It bypasses the proxy, so a pruned node's missing blocks are not fetched there. Host id, port, volume and file name are the same as Bitcoin Core's package, so dependents built against Core's `utils` find them unchanged.
 
 **`peer-local` is a binding, not an interface, and dependents have to know the difference.** bitcoind plain-`bind`s container port 58333, on IPv4 and IPv6, and `whitebind`s 58334. The `peer` interface maps onto the first; the `peer-local` host publishes the second with no exported interface, which keeps it on loopback and the LXC bridge — never the LAN, never the internet. A dependent that pulls historical blocks over p2p (electrs, NBXplorer) resolves it with `sdk.host.getBridgeAddress({ hostId: peerLocalHostId, internalPort: peerPortLocal })` and connects with `noban`, `download`, and `mempool` permissions, exempt from inbound eviction and from the upload-target cutoff. Both exemptions presuppose an inbound slot to take. bitcoind reserves 11 connections for its own outbound peers, so below 12 there is no inbound capacity at all; and because Core protects up to 28 candidates before it will evict any of them, a full node cannot evict one to seat a whitelisted arrival either until it holds roughly 29 inbound peers — under that the connection is dropped at accept whatever its permissions. The config field floors at 40, the smallest value that leaves those 29 slots. Pointed at `peer` instead, it lands on the plain bind with no permissions, in the same pool as anonymous inbound peers.
 
@@ -179,7 +181,7 @@ There is no setup wizard, no credential to enter, and no task raised at install 
 5. **Every start** runs `nocow` and `clean-chainstate-old` before bitcoind.
 6. **When sync completes**, `synced-true` posts a Sync Complete notification and clears the two cache settings. It fires once per data directory; a reindex resets the flag, so it fires again when that finishes.
 
-**Updating from an earlier `#knots` release** (Horizon's community package or the registry.kilombino.com builds, all on an older start-sdk) is an ordinary update that keeps the data directory, and so is a switch from the retired `#knotsrdts` flavor. The one migration, `up` of this package's first revision, does two things. It decodes values the old `FileHelper.ini` writer had quoted or escaped in `bitcoin.conf`, without regrouping lines. And because those releases reached I2P through the separate I2Pd service, passing its SAM address on the command line rather than in `bitcoin.conf`, it sets `i2psam` to the embedded router whenever the old package would have used I2P (no `onlynet` line, or one that includes `i2p`), so I2P peering and `onlynet=i2p` survive the update. The new `i2pd` and `public` volumes are created empty. Every init then retires the old container-port 8333 peer binding and re-attaches its onion addresses to 58333 (see [Network Access and Interfaces](#network-access-and-interfaces)). The update cannot be reversed: there is no `down` migration.
+**Updating from an earlier `#knots` release** (Horizon's community package or the registry.kilombino.com builds, all on an older start-sdk) is an ordinary update that keeps the data directory, and so is a switch from the retired `#knotsrdts` flavor. The one migration, `up` of this package's first revision, does two things. It decodes values the old `FileHelper.ini` writer had quoted or escaped in `bitcoin.conf`, without regrouping lines. And because those releases reached I2P through the separate I2Pd service, passing its SAM address on the command line rather than in `bitcoin.conf`, it sets `i2psam` to the embedded router whenever the old package would have used I2P (no `onlynet` line, or one that includes `i2p`), so I2P peering and `onlynet=i2p` survive the update. The new `i2pd` and `public` volumes are created empty. Every init then retires the old container-port 8333 peer binding and re-attaches its onion addresses to 58333 (see [Network Access and Interfaces](#network-access-and-interfaces)). Every init also rewrites the enforced `bitcoin.conf` keys, so an update from any earlier release moves bitcoind's RPC to container port 58332 behind the proxy and turns REST on, pruned or not, with no migration of its own. The update cannot be reversed: there is no `down` migration.
 
 **There is no switch to or from Bitcoin Core or the other bitcoind flavors.** They do not follow the proof-of-work change at block 961,640, so a data directory past that block from one of them is not a chain this release can continue, and the reverse holds too. Uninstall one (which deletes its blockchain data) and install the other.
 
@@ -191,7 +193,7 @@ Twenty-five actions, twenty-three of them user-facing. The OS already carries ea
 
 The four configuration actions. Each writes only the fields it presents, and each costs seconds plus a restart. All are safe to re-run; the form is pre-filled from the current file, so re-running without editing is a no-op.
 
-- **Other Settings** carries the two consequential ones. Turning pruning **off** sets the reindex flag, so the next start rebuilds the databases from the blocks already on disk. Turning it **on** moves RPC behind the proxy and forces `txindex` off.
+- **Other Settings** carries the two consequential ones. Turning pruning **off** sets the reindex flag, so the next start rebuilds the databases from the blocks already on disk. Turning it **on** forces `txindex` off and has the proxy fetch pruned blocks.
 - **Peer Settings** is where the embedded I2P router is switched on and off; turning the SAM proxy off here stops the router, swaps the I2P health check for a disabled placeholder, and drops `i2p` from Onlynet if it was selected. It refuses the submission outright when `i2p` is the only network in Onlynet, the one case where dropping it would widen the node rather than narrow it.
 - **Mempool Settings** and **RPC Settings** are plain field edits with no side effects beyond the restart.
 
@@ -223,7 +225,7 @@ All three are idempotent: deleting a file that is already gone succeeds.
 
 Bootstraps a new node from a UTXO snapshot instead of waiting out a full sync. Run it on a node that is still syncing; it is hidden once the node is fully synced, and disabled while a download is running or a snapshot is already loaded. The form asks for two things.
 
-- **Snapshot:** block 910,000 (the default) or block 976,000. Both are in this release's `m_assumeutxo_data`, so `loadtxoutset` accepts nothing else. 910,000 is the same snapshot Bitcoin Core 30 uses; 976,000 is later and leaves about 66,000 fewer blocks to sync afterwards.
+- **Snapshot:** block 976,000 (the default) or block 910,000. Both are in this release's `m_assumeutxo_data`, so `loadtxoutset` accepts nothing else. 976,000 leaves about 66,000 fewer blocks to sync afterwards: a tester measured roughly an hour from it to the tip, against more than a day from 910,000, whose remaining blocks include a long run of full ones. 910,000 is the same snapshot Bitcoin Core's package offers. The form pre-fills the last snapshot and source used (`lastSnapshotInput` in `store.json`), so the default applies only when there is none.
 - **Source:** BitTorrent (the default), which uses the magnet link pinned in `startos/actions/assumeutxo.ts` for that height and downloads with `aria2c`, or an https URL you supply, downloaded with `curl` (https only, redirects to http refused, capped at the snapshot's exact size).
 
 | Snapshot | File size (bytes) | File SHA-256                                                       | Torrent                                                                                  |
@@ -288,7 +290,7 @@ Eight checks at most. Three of them can never report a failure, because they des
 | `i2p`                   | I2P                   | nothing — a `disabled` placeholder in place of the daemon check                                             | —           | while I2P is off, or excluded by `onlynet` |
 | `tor`                   | Tor                   | Tor's installed and running state, and whether an onion address is published                                | —           | always                                     |
 | `clearnet`              | Clearnet              | Whether a non-onion address is published                                                                    | —           | always                                     |
-| `proxy`                 | RPC Proxy             | That the proxy's port is listening                                                                          | —           | while the node is pruned                   |
+| `proxy`                 | RPC Proxy             | That the proxy's port is listening                                                                          | —           | always                                     |
 
 **`bitcoind` failing** means the RPC port never opened. The cookie is deleted at the start of every run and recreated by bitcoind itself, so a check still waiting on it is one where bitcoind is not reaching the point of serving RPC — read the service logs for a startup or database error rather than looking for a networking fault.
 
@@ -348,7 +350,7 @@ architectures:
 subcontainers:
   - bitcoind-sub # the bitcoind daemon; the one to attach to
   - i2pd-sub # purplei2p/i2pd; only while I2P is enabled
-  - proxy-sub # btc-rpc-proxy; only while the node is pruned
+  - proxy-sub # btc-rpc-proxy; fronts 8332 on every node
 volumes:
   main: /root/.bitcoin
   i2pd: /home/i2pd
@@ -361,7 +363,7 @@ startos_managed_env_vars: []
 dependencies:
   - tor # optional; a running dependency only when onion connectivity is configured
 interfaces:
-  rpc: { type: api, port: 8332 }
+  rpc: { type: api, port: 8332 } # the proxy, JSON-RPC only; 58332 is bitcoind itself with REST, bridge-only (rpc-local), no interface
   peer: { type: p2p, port: 8333 } # container 58333; 58334 is bridge-only, no interface
   # zmq: no interface; 28332 and 28333 bridge-only, bound only when ZeroMQ is enabled
   i2p-console: { type: ui, port: 7070 } # only when the i2pd web console is enabled
@@ -403,5 +405,5 @@ health_checks:
   - i2p # displayed "I2P"; the disabled placeholder otherwise
   - tor
   - clearnet
-  - proxy # displayed "RPC Proxy"; only while pruned
+  - proxy # displayed "RPC Proxy"
 ```

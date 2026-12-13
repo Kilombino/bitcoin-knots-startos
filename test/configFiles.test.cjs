@@ -29,7 +29,13 @@ const {
   readI2pControlPassword,
 } = require('../startos/fileModels/i2pd.conf.ts')
 const { i18n } = require('../startos/i18n/index.ts')
-const { walletRpcState, walletVisibility } = require('../startos/utils.ts')
+const {
+  rpcPort,
+  rpcPortLocal,
+  walletRpcState,
+  walletVisibility,
+} = require('../startos/utils.ts')
+const { rpcBindingBefore13 } = require('../startos/versions/current.ts')
 
 test('legacy migration decodes a quoted value without regrouping peers', () => {
   const old = [
@@ -416,3 +422,57 @@ test('Wallet actions require confirmed availability from the running node', () =
   })
   assert.equal(walletVisibility(true), 'enabled')
 })
+
+for (const [label, before] of [
+  ['unpruned', 'rpcbind=0.0.0.0:8332\nrpcallowip=0.0.0.0/0\n'],
+  ['pruned', 'prune=550\nrpcbind=127.0.0.1:58332\nrpcallowip=127.0.0.1/32\n'],
+]) {
+  test(`an update moves a ${label} node's RPC behind the proxy with REST on`, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'bitcoin-conf-'))
+    t.after(() => rm(dir, { recursive: true, force: true }))
+    const path = join(dir, 'bitcoin.conf')
+    const conf = bitcoinConfFile.withPath(path)
+    await writeFile(path, `${before}rpccookiefile=.cookie\n`)
+
+    // What seedFiles does on every update.
+    await conf.merge({}, {})
+    const text = await readFile(path, 'utf8')
+    assert.deepEqual(text.match(/^rpcbind=.*$/gm), [
+      `rpcbind=0.0.0.0:${rpcPortLocal}`,
+    ])
+    assert.deepEqual(text.match(/^rpcallowip=.*$/gm), ['rpcallowip=0.0.0.0/0'])
+    assert.deepEqual(text.match(/^rest=.*$/gm), ['rest=1'])
+    assert.notEqual(rpcPortLocal, rpcPort)
+  })
+}
+
+test('the Other Settings form keeps the bridge RPC binding when pruning', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'bitcoin-conf-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const path = join(dir, 'bitcoin.conf')
+  const conf = bitcoinConfFile.withPath(path)
+  await writeFile(path, '')
+
+  await conf.merge({}, { prune: 550 })
+  const text = await readFile(path, 'utf8')
+  assert.match(text, /^prune=550$/m)
+  assert.match(text, new RegExp(`^rpcbind=0\\.0\\.0\\.0:${rpcPortLocal}$`, 'm'))
+  assert.match(text, /^rest=1$/m)
+})
+
+for (const [pruned, bind, allow] of [
+  [false, 'rpcbind=0.0.0.0:8332', 'rpcallowip=0.0.0.0/0'],
+  [true, 'rpcbind=127.0.0.1:58332', 'rpcallowip=127.0.0.1/32'],
+]) {
+  test(`a downgrade restores the earlier RPC binding (pruned: ${pruned})`, () => {
+    const out = rpcBindingBefore13(
+      'listen=1\nrpcbind=0.0.0.0:58332\nrpcallowip=0.0.0.0/0\nrpccookiefile=.cookie\nrest=1\nprune=550\n',
+      pruned,
+    )
+    assert.deepEqual(out.match(/^rpcbind=.*$/gm), [bind])
+    assert.deepEqual(out.match(/^rpcallowip=.*$/gm), [allow])
+    assert.doesNotMatch(out, /^rest=/m)
+    assert.match(out, /^rpccookiefile=\.cookie$/m)
+    assert.match(out, /^prune=550$/m)
+  })
+}

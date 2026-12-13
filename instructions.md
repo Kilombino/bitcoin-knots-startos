@@ -10,7 +10,7 @@
 - A full Bitcoin Knots node with two interfaces: **RPC Interface** (JSON-RPC for wallets and dependent services) and **Peer Interface** (the network port other nodes connect to). When ZMQ is enabled, it also streams block and transaction notifications to other services on your server; apps on other devices cannot subscribe.
 - An embedded **i2pd** sidecar that brings up I2P transport automatically — your node accepts inbound peers over I2P out of the box. The i2pd web console is off and has no interface.
 - An automatic Tor outbound proxy (your node reaches `.onion` peers without configuration); add a `.onion` to the Peer Interface to advertise yourself and accept inbound Tor connections too.
-- Disk-aware defaults: on disks smaller than 900 GB the package enables pruning and disables `txindex`; on larger disks the node keeps every block (no pruning). The transaction index (`txindex`) stays off unless you turn it on in Other Settings; some services need it. The transition is transparent — pruned nodes route RPC through a small `btc-rpc-proxy` sidecar so port 8332 always serves RPC the same way, and it fetches any block your node has pruned from the peer-to-peer network on demand, so wallets and services see a node that behaves as though nothing were pruned.
+- Disk-aware defaults: on disks smaller than 900 GB the package enables pruning and disables `txindex`; on larger disks the node keeps every block (no pruning). The transaction index (`txindex`) stays off unless you turn it on in Other Settings; some services need it. The transition is transparent — port 8332 is served by a small `btc-rpc-proxy` sidecar on every node, and on a pruned node it fetches any block your node has pruned from the peer-to-peer network on demand, so wallets and services see a node that behaves as though nothing were pruned.
 - An update path from earlier Bitcoin Knots packages: if you already run Bitcoin Knots on StartOS, this installs as an ordinary update and keeps your chain, wallets and settings.
 - A fast start: **Download UTXO Snapshot** lets a new node skip most of the initial sync (see below).
 
@@ -28,7 +28,7 @@ Bitcoin Knots starts and begins Initial Block Download (IBD) immediately on inst
 
 ### RPC
 
-The **RPC Interface** is where wallets, indexers, Lightning nodes, and other dependent services connect. Internal services on this StartOS authenticate via the cookie file automatically; external clients need an RPC user (see actions below).
+The **RPC Interface** (port 8332) is where wallets, indexers, Lightning nodes, and other dependent services connect; it answers JSON-RPC only. Internal services on this StartOS authenticate via the cookie file automatically; external clients need an RPC user (see actions below). Services on this server that read over REST, such as Electrs, reach it on an internal-only address that is never published on your LAN, Tor or a domain.
 
 ### Configuration
 
@@ -78,7 +78,7 @@ Every action above acts on the currently selected wallet, so if you run more tha
 A new node normally downloads and checks every block since 2009 before it is usable, which takes days on modest hardware. **Download UTXO Snapshot (assumeutxo)** shortens that:
 
 1. Start the service right after installing it, and run **Download UTXO Snapshot** while the node is still syncing. The action is hidden once the node is fully synced.
-2. Choose the **Snapshot**: block 910,000 (default) or block 976,000. The later one leaves fewer blocks to sync afterwards.
+2. Choose the **Snapshot**: block 976,000 (default, recommended) or block 910,000. From 976,000 a node typically reaches the tip in about an hour; from 910,000 it can take more than a day, because the blocks after it include a long run of full ones. The form remembers your last choice.
 3. Choose the **Source**: **BitTorrent** (default, nothing else to enter) or an **https URL** that serves exactly that snapshot file, for example one you host yourself on your LAN.
 4. Submit. The action returns at once and the work continues in the background; the service log shows each step. You need about 20 GB of free space for it.
 

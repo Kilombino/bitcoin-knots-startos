@@ -1,4 +1,3 @@
-import { bitcoinConfFile } from '../fileModels/bitcoin.conf'
 import { sdk } from '../sdk'
 import {
   getSelectedWallet,
@@ -33,7 +32,6 @@ export const restorewallet = sdk.Action.withoutInput(
   async ({ effects }) => {
     const mountpoint = '/scripts'
 
-    const conf = (await bitcoinConfFile.read().const(effects))!
     const wallet = await getSelectedWallet()
 
     // Must mirror the naming used by the Backup Wallet action
@@ -55,13 +53,7 @@ export const restorewallet = sdk.Action.withoutInput(
       'Restore wallet',
       async (subc) => {
         return await subc.execFail(
-          [
-            'bitcoin-cli',
-            ...rpcArgs({ prune: !!conf.prune }),
-            'restorewallet',
-            wallet,
-            backupFile,
-          ],
+          ['bitcoin-cli', ...rpcArgs(), 'restorewallet', wallet, backupFile],
           { timeout: null },
         )
       },
